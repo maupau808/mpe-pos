@@ -66,6 +66,8 @@
   const timeOf = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('en-US', { timeZone: 'Pacific/Honolulu', hour: 'numeric', minute: '2-digit' }); };
   const fmtD = iso => { if (!iso) return ''; const [, mo, d] = iso.split('-').map(Number); return `${MONTHS[mo - 1]} ${d}`; };
   const fmtDY = iso => iso ? `${fmtD(iso)}, ${iso.slice(0, 4)}` : '';
+  // List rows (Trevor, 2026-11-28): a date more than a year back shows its year, "Nov 3, 2024"; newer ones stay "Nov 3".
+  const fmtDList = (iso, today) => (iso && today && iso <= `${today.slice(0, 4) - 1}${today.slice(4)}` ? fmtDY(iso) : fmtD(iso));
   const placeOf = number => (/^[A-Z]/.test(s(number)) && PLACES[s(number).charAt(1)]) || ''; // QuickBooks numbers are digits: no place
   // ledger-data.js puts the address state (column U) in r.state and then overwrites r.state with the paid status, so the
   // region is read back from the joined address (column H: "street, city, state, zip"). Drop this once ledger-data keeps it.
@@ -198,7 +200,8 @@
       if (ui.section === 'quotes' && ui.quoteSub === 'deleted') return view;
       return { ...view, groups: view.groups.map(g => { const rows = g.rows.filter(r => !cancelGone(r, now)); return rows.length === g.rows.length ? g : regroup(g, rows); }).filter(g => g.rows.length) };
     }
-    const groups = view.groups.map(g => ({ ...g, rows: L.search(g.rows, q) })).filter(g => g.rows.length).map(g => regroup(g, g.rows));
+    const hit = new Set(L.search(view.groups.flatMap(g => g.rows), q)); // one search over the whole section: every group follows the same rule
+    const groups = view.groups.map(g => ({ ...g, rows: g.rows.filter(r => hit.has(r)) })).filter(g => g.rows.length).map(g => regroup(g, g.rows));
     const n = groups.reduce((a, g) => a + g.count, 0);
     return { search: true, groups: groups.length ? groups : [group('search', '0 found', [], { noTotal: true })], found: n, empty: `Nothing matches “${q}”.` };
   }
@@ -1074,7 +1077,7 @@
     const live = L.livePayments(L.parsePayments(payRows));
     return live.filter(p => p.method === 'credit_given' && !p.txnId && L.resolveCredit(p.customer, ctx) === key).sort((a, b) => lt(b.recorded_at, a.recorded_at))[0] || null;
   }
-  const pure = { qboOneOutcome, qboMergeOne, QBO_ONE_TEXT, colsDefault, colsClamp, COLS_KEY, LOCK, STALE_LOOK, editTitleHtml, editRailHtml, docLineHtml, custCardHtml, memoHtml, memoKey, memoFields, memoFirstLine, custNameHtml, customerRef, railTopHtml, railMoneyHtml, canEditDue, dueEditHtml, checkDue, dueRows, canEditDate, dateEditHtml, checkDate, dateRows, driveNote, orderNoteHtml, noteKey, checkNote, noteRows, qboRefreshHtml, HIDE_CANCELLED_MS, ARCHIVE_DAYS, cancelGone, nextHideAt, keepSelection, groupOpen, openRows, menuItems, reviewSwitchHtml, timelineHtml, emailPayLink, PAY_TOKEN, CREDIT_FROM, creditDue, creditText, creditPill, giveCreditRows, takeCredit, moveCredits, lastGiven, editFlow, followUpRuns, followUpText, railActsHtml, SALES_SUBS, MISSING_FIELDS, documentUnchanged, nextSelection, custEditStart, custEditModel, custEditHtml, custSuggest, custPick, custTyped, PICK_LOCK, CUST_KEYS, customerPatch, customerChange, editOutcomeText, qboSavable, qboBulkList, qboPatch, qboOutcome, qboEndText, makeToast, qboMissingOf, qboWeekOf, qboWeekText, qboMissingRows, qboMissingLabel, QBO_MISSING_UI, txnBlock, qboSaveBar, runQboSave, qboAsOf, qboBar, runQboRefresh, qboLoader, qboNote, byNewest, TAX_RATE, SECTIONS, INVOICE_SUBS, QUOTE_SUBS, METHOD_LABEL, decorate, statusOf, buildView, subCounts, actionsFor, FILTERS, checkAmount, filterRecords,
+  const pure = { fmtDList, qboOneOutcome, qboMergeOne, QBO_ONE_TEXT, colsDefault, colsClamp, COLS_KEY, LOCK, STALE_LOOK, editTitleHtml, editRailHtml, docLineHtml, custCardHtml, memoHtml, memoKey, memoFields, memoFirstLine, custNameHtml, customerRef, railTopHtml, railMoneyHtml, canEditDue, dueEditHtml, checkDue, dueRows, canEditDate, dateEditHtml, checkDate, dateRows, driveNote, orderNoteHtml, noteKey, checkNote, noteRows, qboRefreshHtml, HIDE_CANCELLED_MS, ARCHIVE_DAYS, cancelGone, nextHideAt, keepSelection, groupOpen, openRows, menuItems, reviewSwitchHtml, timelineHtml, emailPayLink, PAY_TOKEN, CREDIT_FROM, creditDue, creditText, creditPill, giveCreditRows, takeCredit, moveCredits, lastGiven, editFlow, followUpRuns, followUpText, railActsHtml, SALES_SUBS, MISSING_FIELDS, documentUnchanged, nextSelection, custEditStart, custEditModel, custEditHtml, custSuggest, custPick, custTyped, PICK_LOCK, CUST_KEYS, customerPatch, customerChange, editOutcomeText, qboSavable, qboBulkList, qboPatch, qboOutcome, qboEndText, makeToast, qboMissingOf, qboWeekOf, qboWeekText, qboMissingRows, qboMissingLabel, QBO_MISSING_UI, txnBlock, qboSaveBar, runQboSave, qboAsOf, qboBar, runQboRefresh, qboLoader, qboNote, byNewest, TAX_RATE, SECTIONS, INVOICE_SUBS, QUOTE_SUBS, METHOD_LABEL, decorate, statusOf, buildView, subCounts, actionsFor, FILTERS, checkAmount, filterRecords,
     buildCustomerView, customerSource, customerBalance, newInvoiceTxn, historyFor, requestFromRecord, factsFromRequest: L.factsFromRequest, documentPages: L.documentPages, paymentRowsFor, addPayLink, helcimPickup, HELCIM_RECHECK_MS, loadUi, saveUi, placeOf, money, fmtD };
 
   // ------------------------------------------------------------------ page
@@ -1412,7 +1415,7 @@
     // Row: who (or the top item), total; then date and time, and the type with its status for invoices.
     function rowHtml(r) {
       const owing = r.kind === 'invoice' && UNPAID.has(r.state); // the due status takes the time's place on the date line (Trevor, Nov 6)
-      const when = [fmtD(r.date), owing ? '' : fmtT(r.time)].filter(Boolean).join(' · ');
+      const when = [fmtDList(r.date, st.today), owing ? '' : fmtT(r.time)].filter(Boolean).join(' · ');
       // Type spot (Trevor, Nov 2): only Cancelled, Repair, Invoice or Quote, in that order; a sale shows nothing. Labor makes it Repair.
       const repair = (r.items || []).some(i => /labor/i.test(i.pn) || /labor/i.test(i.desc));
       const kind = r.state === 'cancelled' ? '<b class="k-cancel">Cancelled</b>' : repair ? '<b class="k-repair">Repair</b>' : r.kind === 'receipt' ? '' : `<b class="k-doc">${esc(KIND_LABEL[r.kind])}</b>`;
@@ -1643,6 +1646,13 @@
         paper.innerHTML = '<div class="fit"><iframe title="Document" sandbox="allow-same-origin" tabindex="-1"></iframe></div>';
         const frame = paper.querySelector('iframe');
         frame.addEventListener('load', fitDocument, { once: true });
+        // A click on the document puts the keyboard inside its frame, where the page's shortcuts (Ctrl+. report, Cmd/Ctrl+Z) never
+        // heard the key. Pass Ctrl/Cmd keys up to the page; plain keys and copy stay with the document.
+        frame.addEventListener('load', () => frame.contentDocument && frame.contentDocument.addEventListener('keydown', e => {
+          if (!(e.ctrlKey || e.metaKey)) return;
+          const up = new root.KeyboardEvent('keydown', { key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey, bubbles: true, cancelable: true });
+          if (!doc.body.dispatchEvent(up)) e.preventDefault();
+        }), { once: true });
         frame.srcdoc = pages[0];
       } catch (e) {
         // The reason rides along in small text so a failure on one computer can be diagnosed from a photo of the screen.

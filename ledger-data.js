@@ -563,16 +563,42 @@
     }
     return { total: cts / 100, overdue };
   }
-  // Same rule as History's renderTxnResults: every word matches somewhere, or the space-insensitive serial
-  // matches. Extra: 3+ digits also match phone digits (History has no such match; it is a superset).
+  // Every word must start a word in the record (Trevor, 2026-11-28: "MS 881" listed dozens without that saw): "ms" no longer
+  // matches inside "items", nor "881" inside a longer number; a number may follow letters and letters a number ("21001" finds L21001).
+  // A model typed as letters then a number ("ms 881", "ms881", "ms-881") first looks for the two together; only when no record has
+  // them together does every word count on its own ("bob 548" = Bob's sale with part 548...). The space-insensitive serial still
+  // matches, and 3+ digits match phone digits when nothing but a number was typed.
+  // ponytail: "together" is a guess that letters + number is a model; if a name + number search ever hides wanted rows, drop the model pass.
+  const charKind = c => (c >= 'a' && c <= 'z' ? 1 : c >= '0' && c <= '9' ? 2 : 0);
+  function startsWord(hay, tok) {
+    const k = charKind(tok[0]);
+    for (let i = hay.indexOf(tok); i >= 0; i = hay.indexOf(tok, i + 1)) if (!i || !k || charKind(hay[i - 1]) !== k) return true;
+    return false;
+  }
+  const reEsc = v => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   function search(records, query) {
     const q = s(query).toLowerCase();
     const tokens = q.split(/\s+/).filter(Boolean);
     if (!tokens.length) return records;
-    const qc = q.replace(/[^a-z0-9]/g, ''), qd = q.replace(/\D/g, '');
-    return records.filter(r => tokens.every(tok => r._hay.includes(tok)) ||
-      (qc.length >= 3 && r._serialHay && r._serialHay.includes(qc)) ||
-      (qd.length >= 3 && (r._ph != null ? r._ph : r.phone.replace(/\D/g, '')).includes(qd)));
+    const qc = q.replace(/[^a-z0-9]/g, ''), qd = /[a-z]/.test(q) ? '' : q.replace(/\D/g, '');
+    const extra = r => (qc.length >= 3 && r._serialHay && r._serialHay.includes(qc)) ||
+      (qd.length >= 3 && (r._ph != null ? r._ph : r.phone.replace(/\D/g, '')).includes(qd));
+    // The model pass: [letters, number] pairs become one test; the other words stay as they are.
+    const tests = [];
+    let models = 0;
+    for (let i = 0; i < tokens.length; i++) {
+      const one = /^([a-z]+)-?(\d[a-z0-9]*)$/.exec(tokens[i]);
+      const pair = one ? [one[1], one[2]] : /^[a-z]+$/.test(tokens[i]) && /^\d/.test(tokens[i + 1] || '') ? [tokens[i], tokens[++i]] : null;
+      if (!pair) { const tok = tokens[i]; tests.push(h => startsWord(h, tok)); continue; }
+      models++;
+      const re = new RegExp('(?<![a-z])' + reEsc(pair[0]) + '[ -]?' + reEsc(pair[1]));
+      tests.push(h => h.includes(pair[0]) && re.test(h));
+    }
+    if (models) {
+      const tight = records.filter(r => tests.every(f => f(r._hay)));
+      if (tight.length) return tight;
+    }
+    return records.filter(r => tokens.every(tok => startsWord(r._hay, tok)) || extra(r));
   }
 
   // ---- QuickBooks history (read-only; Drive "MPE QuickBooks History.json.gz") ----
