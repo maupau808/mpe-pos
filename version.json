@@ -1,8 +1,8 @@
 {
-  "posRelease": "2026.11.28.1",
+  "posRelease": "2026.11.28.2",
   "forceRelease": "2026.10.17.1",
   "desktopRelease": "0.3.92",
-  "publishedAt": "2026-11-28T14:25:18Z",
+  "publishedAt": "2026-11-28T15:52:33Z",
   "desktop": {
     "windows": {
       "version": "0.3.92",
@@ -62,7 +62,7 @@
     }
   },
   "parts": {
-    "release": "2026.11.26.1",
+    "release": "2026.11.28.1",
     "files": [
       {
         "name": "mpe_parts.db",
@@ -103,27 +103,27 @@
       },
       {
         "name": "mpe_parts_server.py",
-        "size": 141057,
-        "sha256": "b563ae87c2d53dceb756ff8a474ec6b7a70d73902bbe6f1068f2ea282cea7665",
+        "size": 141542,
+        "sha256": "5f609adf14b930bbdc9b687dafd55a320fe8bfd8cf52c4e8c0ca4d51df50b889",
         "chunks": [
           {
-            "fileId": "1r_--Mwn6YXFl6hyt2dXOX0iWhfym-YIp",
-            "name": "MPE-Parts-2026.11.21.1-mpe_parts_server.py.gz.part-000",
-            "size": 45842,
-            "sha256": "2713591d190dca5fc4343bde9ae71ccba8c3f80525d88ed470c9fd9670577fd6"
+            "fileId": "1dKnmVZCNVWh97Kp3ZnY9rG1j0uwFSO0i",
+            "name": "MPE-Parts-2026.11.28.1-mpe_parts_server.py.gz.part-000",
+            "size": 45945,
+            "sha256": "6a7cee32e103652013b2a69710912b0332bb92cbe4b18d51d4e20aae36a28ec5"
           }
         ]
       },
       {
         "name": "mpe_parts.html",
-        "size": 159556,
-        "sha256": "d7b54f944ac0935d31d77a1309a0c457aa5f73fea900f77a862a701c7c7f841f",
+        "size": 159936,
+        "sha256": "d2b10fd321d5614f7814c8bc7305fab05a44627235e5144fe0d7287aded37a3e",
         "chunks": [
           {
-            "fileId": "15iQ3OqwB4Gnvy-M4XqJ1KxwlK1Zns8ZT",
-            "name": "MPE-Parts-2026.11.26.1-mpe_parts.html.gz.part-000",
-            "size": 51801,
-            "sha256": "cfec16075f0307299cef3395425ea390a24b15a140346eb9ca903374d87df2af"
+            "fileId": "1Zeqsg15I1ydhMid2FHGk2V8KHn1zEHRD",
+            "name": "MPE-Parts-2026.11.28.1-mpe_parts.html.gz.part-000",
+            "size": 51992,
+            "sha256": "8dda43750efb11077e84cadc3db6d9127738562ca5623b6a6449eea1f156ab88"
           }
         ]
       },

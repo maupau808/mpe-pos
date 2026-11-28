@@ -271,12 +271,13 @@
   // Buttons for one record, strongest first. Each: { act, label, primary?, quiet?, menu?, disabled?, why? }.
   function actionsFor(r, canPdf, helcim) { // helcim: { connected, link } for Add pay link (only when History runs in the app with Helcim set up)
     const a = [];
-    if (isQbo(r)) { // a copy from QuickBooks: no edit or email draft. An open invoice takes payments (the Mac sends each to QuickBooks).
+    if (isQbo(r)) { // a copy from QuickBooks: no edit, but it can be emailed (the same PDF as Print, no pay link). An open invoice takes payments (the Mac sends each to QuickBooks).
       if (qboOpenQuote(r) && !r.convertedTo) a.push({ act: 'toSale', label: 'Convert to invoice', primary: true });
       if (r.kind === 'invoice' && UNPAID.has(r.state)) a.push({ act: 'pay', label: r.paid > 0 ? `Take payment · ${money(r.balance)} left` : 'Take payment', primary: true });
       if (r.kind === 'invoice' && (r.paymentsLive || []).length) a.push({ act: 'undoPay', label: r.paymentsLive.length > 1 ? 'Undo last payment' : 'Undo payment' });
       a.push({ act: 'reprint', label: 'Print' });
       if (canPdf) a.push({ act: 'pdf', label: 'Download' });
+      if (r.state !== 'void' && r.state !== 'cancelled') a.push({ act: 'email', label: 'Email' });
       a.push({ act: 'copy', label: 'Copy to new sale', quiet: true });
       if (r.name || r.company) a.push({ act: 'newInvoice', label: 'New invoice for this customer', quiet: true });
       return a;
@@ -1005,7 +1006,7 @@
   // three boxes in fixed spots (one the record cannot use stays in place, disabled, its reason as the title), then More.
   const RAIL_BOXES = [['reprint', 'Print'], ['email', 'Email'], ['edit', 'Edit'], ['pdf', 'Download'], ['retype', 'Change type'], ['cancel', 'Cancel']];
   const RAIL_WHY = { edit: 'Edit: not for cancelled, void or QuickBooks sales', reprint: 'Print: not available', pdf: 'Download: not available here',
-    email: 'Email: not for cancelled sales or QuickBooks copies', retype: 'Change type: not for cancelled, void, internal, converted or QuickBooks records',
+    email: 'Email: not for cancelled or void sales', retype: 'Change type: not for cancelled, void, internal, converted or QuickBooks records',
     cancel: 'Cancel: not for void, internal, converted or QuickBooks records' };
   function railActsHtml(acts, busy) {
     const big = acts.find(a => a.primary), off = busy ? ' disabled' : '';
