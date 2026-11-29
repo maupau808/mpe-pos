@@ -16,6 +16,7 @@
    accent, green for done) so Scan reads as part of the phone app.
    Light mode is a toggle for anyone who wants it. */
 :root {
+  color-scheme: dark;
   --bg: #0d1118;
   --panel: #141b25;
   --panel-2: #19222e;
@@ -33,6 +34,7 @@
   --shadow: 0 6px 24px rgba(0,0,0,.45);
 }
 html[data-theme="light"] {
+  color-scheme: light;
   --bg: #f8fafc;
   --panel: #ffffff;
   --panel-2: #f3f6f9;
@@ -152,39 +154,99 @@ button { cursor: pointer; border: none; background: none; }
   padding: 6px 11px; border-radius: 8px;
 }
 
-/* ── hero result ────────────────────────────────────────────────────────── */
-.hero {
-  flex: none; padding: 8px 14px 8px; border-bottom: 1px solid var(--line);
-  background: var(--panel);
-}
+/* ── item page (layout A, Trevor 2026-11-28) ───────────────────────────────
+   Camera on top, then one page about the part, then four bottom buttons.
+   The page never scrolls; this area scrolls inside itself on a small phone. */
+.item-view, .lists-view { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.item-view { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+body[data-view="lists"] .item-view, body[data-view="item"] .lists-view,
+body[data-mode="serial"] .item-view, body[data-mode="serial"] .lists-view { display: none; }
+.hero { flex: none; padding: 12px 16px 2px; }
 .hero.empty .hero-desc { color: var(--dim); font-weight: 400; font-size: 15px; }
-.hero-make { font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+.hero-make { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .hero-make:empty { display: none; }
-.hero-desc { font-size: 16px; font-weight: 600; line-height: 1.25; margin: 1px 0 4px; word-break: break-word; }
-.hero-priceline { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.hero-price { font-size: 30px; font-weight: 800; letter-spacing: -.02em; line-height: 1; }
-.hero-price.sale { color: var(--accent); }
+.hero-desc { font-size: 19px; font-weight: 650; line-height: 1.25; margin: 2px 0 1px; word-break: break-word; }
+.hero-desc-input {
+  display: block; width: 100%; margin: 2px 0 1px; padding: 2px 0 3px; font-size: 19px; font-weight: 650;
+  background: transparent; border: none; border-bottom: 1px solid var(--muted); border-radius: 0;
+  color: var(--text); -webkit-appearance: none;
+}
+.hero-desc-input:focus { outline: none; border-bottom-color: var(--text); }
+.hero-meta { font-size: 13px; color: var(--muted); word-break: break-all; }
+.hero-priceline { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 12px 0 10px; }
+.hero-priceline[hidden], .edit-line[hidden], .hero-desc[hidden], .hero-desc-input[hidden] { display: none; }
+.hero-price { font-size: 42px; font-weight: 750; letter-spacing: -.02em; line-height: 1; }
+.hero-price:empty { display: none; }
 .hero-was { font-size: 15px; color: var(--muted); text-decoration: line-through; }
+.hero-list-label { font-size: 13px; color: var(--muted); }
 .hero-sale-tag {
   font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
-  color: var(--accent-ink); background: var(--accent); padding: 3px 7px; border-radius: 5px;
+  color: var(--text); border: 1px solid var(--muted); padding: 2px 6px; border-radius: 5px;
 }
-.hero-meta { margin-top: 4px; font-size: 12px; color: var(--muted); word-break: break-all; }
-.hero-cost { margin-top: 4px; font-size: 12px; color: var(--warn); display: none; }
-body.show-cost .hero-cost { display: block; }
+.hero-change { margin-left: auto; align-self: center; min-height: 36px; font-size: 14px; color: var(--text); padding: 6px 13px; border-radius: 10px; }
+.hero-change[hidden] { display: none; }
 .hero.flag .hero-desc { color: var(--warn); }
 .hero.bad .hero-desc { color: var(--err); }
-
-/* ── actions ────────────────────────────────────────────────────────────── */
-.acts { flex: none; display: flex; gap: 5px; padding: 5px 8px; border-bottom: 1px solid var(--line); }
-.act {
-  flex: 1; border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
-  min-width: 0; border-radius: 8px; padding: 7px 3px; min-height: 34px; font-size: 11.5px; font-weight: 600;
-  display: flex; align-items: center; justify-content: center; gap: 7px;
+.hero.wait .hero-price, .hero.wait .nums b, .hero.wait .hero-desc { opacity: .5; }
+/* Cost / Margin / MSRP. Cost and Margin follow the "Show cost and margin" setting. */
+.nums {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden;
 }
-.act:active { background: var(--line); }
-.act.on { color: var(--accent); border-color: var(--accent); }
-.act .feed-dot { width: 7px; height: 7px; }
+.nums[hidden] { display: none; }
+.num {
+  display: block; text-align: left; padding: 8px 12px; border-right: 1px solid var(--line);
+  background: transparent; color: var(--text); min-width: 0; font: inherit;
+}
+.num:last-child { border-right: none; }
+.num.cost-only { display: none; }
+body.show-cost .num.cost-only { display: block; }
+.num span { display: block; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.num b { display: block; font-size: 18px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.num:not(:disabled):active { background: var(--panel-2); }
+button.num:disabled { cursor: default; }
+.num.on { box-shadow: inset 0 0 0 2px var(--muted); }
+/* The in-place editor: one big number, its Save, a short line under the row. */
+.edit-line { display: flex; gap: 10px; align-items: stretch; margin: 10px 0; }
+.edit-field {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center;
+  border: 2px solid var(--muted); border-radius: 12px; padding: 4px 12px; background: var(--panel);
+}
+.edit-field span { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.edit-field input {
+  width: 100%; min-width: 0; border: none; background: transparent; color: var(--text); padding: 0;
+  font-size: 34px; font-weight: 750; letter-spacing: -.02em; -webkit-appearance: none;
+}
+.edit-field input:focus { outline: none; }
+.edit-num { display: flex; align-items: baseline; }
+.edit-num b { font-size: 34px; font-weight: 750; }
+.edit-save {
+  flex: none; padding: 0 18px; border-radius: 12px; background: var(--accent); color: var(--accent-ink);
+  font-size: 15px; font-weight: 700; max-width: 46%; line-height: 1.15;
+}
+.edit-note { font-size: 13px; color: var(--muted); margin-top: 8px; min-height: 0; }
+.edit-note:empty { display: none; }
+.edit-note.ok { color: var(--ok); }
+.edit-note.bad { color: var(--err); }
+.edit-tools { display: flex; gap: 8px; margin-top: 8px; }
+.edit-tools[hidden], .edit-tools button[hidden] { display: none; }
+.edit-tools button { min-height: 36px; }
+
+/* ── bottom bar ─────────────────────────────────────────────────────────── */
+.tabbar {
+  flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--line); background: var(--panel); padding: 5px 0 4px;
+}
+.tab {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0;
+  min-height: 48px; color: var(--muted); font-size: 11px; font-weight: 600; position: relative;
+}
+.tab[hidden] { display: none; }
+.tab[aria-current="true"] { color: var(--text); }
+.tab svg, .ico { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tab .feed-dot { position: absolute; top: 4px; left: calc(50% + 10px); width: 7px; height: 7px; }
+.tab .pill { position: absolute; top: 0; left: calc(50% + 8px); }
+.tab .pill.zero { display: none; }
 .pill {
   background: var(--accent); color: var(--accent-ink);
   border-radius: 10px; padding: 1px 5px; font-size: 11px; font-weight: 700;
@@ -342,7 +404,7 @@ textarea.new-item-input { min-height: 72px; resize: vertical; }
 /* ── bind mode ──────────────────────────────────────────────────────────── */
 
 .toast {
-  position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom));
+  position: fixed; left: 50%; bottom: calc(74px + env(safe-area-inset-bottom));   /* above the bottom bar */
   transform: translateX(-50%); z-index: 60;
   background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
   padding: 10px 16px; border-radius: 11px; font-size: 13px; box-shadow: var(--shadow);
@@ -357,25 +419,29 @@ textarea.new-item-input { min-height: 72px; resize: vertical; }
 .cam-bar > * { pointer-events:auto; }
 .cam-bar h1 { flex:1; min-width:0; margin:0; text-align:center; font-size:13px; font-weight:700; line-height:1.2; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.8); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
 .cam-bar p { display:none; }
+.cam-bar .mini[hidden] { display:none; }
 .cam-bar .mini { min-height:36px; flex:none; display:inline-flex; align-items:center; background:rgba(0,0,0,.55); color:#fff; border-color:rgba(255,255,255,.3); }
 /* One scan screen; matching serials is the only separate job. */
-body[data-mode="serial"] .panes,body[data-mode="serial"] .card-acts { display:none; }
-.card-acts { flex:none; gap:6px; padding:6px 8px; border-bottom:1px solid var(--line); }
+.card-acts { flex:none; gap:10px; padding:12px 16px 14px; }
 .card-acts:not([hidden]) { display:flex; }
-.card-acts button { flex:1; min-height:40px; font-size:14px; font-weight:700; }
-.stock-row { flex:none; display:flex; align-items:center; gap:6px; padding:6px 8px; border-bottom:1px solid var(--line); }
-.stock-row[hidden], body[data-mode="serial"] .stock-row { display:none; }
-.stock-info { flex:1; min-width:0; font-size:12px; line-height:1.35; color:var(--muted); }
-.stock-info span:first-child { color:var(--text); font-weight:700; }
+.card-acts button { flex:1; min-height:46px; border-radius:12px; font-size:15px; font-weight:650; color:var(--text); }
+.card-acts button.go { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
+.stock-row { flex:none; display:flex; align-items:center; gap:8px; margin:10px 16px 0; padding:8px 8px 8px 12px; border:1px solid var(--line); border-radius:12px; background:var(--panel); }
+.stock-row[hidden] { display:none; }
+.stock-info { flex:1; min-width:0; text-align:left; color:var(--muted); font-size:12px; line-height:1.35; background:none; padding:0; }
+.stock-info .stock-big { display:block; color:var(--text); font-size:17px; font-weight:700; }
+.stock-info .stock-big i { font-style:normal; color:var(--dim); font-weight:400; margin-left:4px; }
 .stock-info .stock-wait { opacity:.55; }
-.stock-info .stock-need { color:var(--accent); }
+.stock-info .stock-need { color:var(--accent); font-weight:600; }
 .stock-info small { display:block; color:var(--dim); font-size:11px; }
-.stock-row .mini { min-height:40px; min-width:44px; font-size:14px; font-weight:700; }
+.stock-row .mini { min-height:40px; min-width:44px; font-size:18px; font-weight:600; color:var(--text); border-radius:9px; }
+.stock-row .mini.word { font-size:13px; }
 .stock-row .mini:disabled { opacity:.55; }
-.panes { flex:none; display:flex; gap:6px; padding:5px 8px; border-bottom:1px solid var(--line); }
+.panes { flex:none; display:flex; gap:6px; padding:8px; border-bottom:1px solid var(--line); }
 .panes button { flex:1; min-height:38px; border:1px solid var(--line); border-radius:9px; background:transparent; color:var(--muted); font:inherit; font-size:13px; font-weight:700; }
 .panes button[aria-selected="true"] { color:var(--text); border-color:var(--muted); background:var(--panel); }
-body[data-mode="serial"] .hero,body[data-mode="serial"] #searchBtn,body[data-mode="serial"] #reloadBtn { display:none; }
+body[data-mode="serial"] #searchBtn,body[data-mode="serial"] #listsBtn { display:none; }
+.set-head { padding:14px 14px 6px; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); border-bottom:1px solid var(--line); }
 body[data-mode="serial"] .cam-wrap { height:150px; }
 .label-work { display:none; flex:1 1 0; min-height:0; overflow-y:auto; padding:14px; }
 body[data-mode="scan"][data-pane="labels"] .label-work { display:block; }
@@ -410,7 +476,7 @@ button:focus-visible, a:focus-visible { outline:2px solid var(--focus); outline-
 .back-app[hidden] { display:none; }
 </style>
 </head>
-<body data-mode="scan" data-pane="recent">
+<body data-mode="scan" data-pane="recent" data-view="item">
 
 
 <div class="authbar" id="authBar">
@@ -425,7 +491,7 @@ button:focus-visible, a:focus-visible { outline:2px solid var(--focus); outline-
   <div class="cam-bar">
     <a class="mini back-app" id="backApp" href="/" hidden aria-label="Back to MPE">‹ MPE</a>
     <h1 id="modeTitle">MPE Scan</h1><p id="modeHint"></p>
-    <button class="mini" id="leaveMode">Serials</button>
+    <button class="mini" id="leaveMode" hidden>‹ Scan</button>
   </div>
   <video id="cam" playsinline muted autoplay></video>
   <div class="reticle"><i></i></div>
@@ -436,32 +502,44 @@ button:focus-visible, a:focus-visible { outline:2px solid var(--focus); outline-
   <div class="cam-status" id="camStatus" hidden></div>
 </div>
 
+<main class="item-view" id="itemView">
 <div class="hero empty" id="hero">
   <div class="hero-make" id="heroMake"></div>
   <div class="hero-desc" id="heroDesc">Nothing scanned yet</div>
-  <div class="hero-priceline">
+  <input class="hero-desc-input" id="editItemName" type="text" hidden aria-label="Description"
+         autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true">
+  <div class="hero-meta" id="heroMeta"></div>
+  <div class="hero-priceline" id="heroPriceLine">
     <div class="hero-price" id="heroPrice"></div>
     <div class="hero-was" id="heroWas" hidden></div>
     <div class="hero-sale-tag" id="heroTag" hidden>Sale</div>
+    <span class="hero-list-label" id="heroListLabel" hidden>List</span>
+    <button class="mini hero-change" id="cardEdit" hidden>Change</button>
   </div>
-  <div class="hero-meta" id="heroMeta"></div>
-  <div class="hero-cost" id="heroCost"></div>
+  <div class="edit-line" id="editLine" hidden>
+    <label class="edit-field"><span id="editFieldLabel">List</span>
+      <div class="edit-num"><b>$</b><input id="editItemPrice" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false"></div></label>
+    <button class="edit-save" id="editItemSave">Save</button>
+  </div>
+  <div class="nums" id="heroNums" hidden>
+    <button class="num cost-only" id="numCost" disabled><span>Cost</span><b id="heroCost">—</b></button>
+    <div class="num cost-only"><span>Margin</span><b id="heroMargin">—</b></div>
+    <button class="num" id="numMsrp" disabled><span>MSRP</span><b id="heroMsrp">—</b></button>
+  </div>
+  <div class="edit-note" id="editItemState" role="status" aria-live="polite"></div>
+  <div class="edit-tools" id="editTools" hidden>
+    <button class="mini" id="editItemCancel">Cancel</button>
+    <button class="mini" id="editItemRevert" hidden>Revert to Master</button>
+  </div>
 </div>
-
+<div class="stock-row" id="stockRow" hidden></div>
 <div class="card-acts" id="cardActs" hidden>
   <button class="mini go" id="cardAdd">Add to list</button>
   <button class="mini" id="cardLabel">Label</button>
-  <button class="mini" id="cardEdit">Edit</button>
 </div>
-<div class="stock-row" id="stockRow" hidden></div>
+</main>
 
-<div class="acts">
-  <button class="act" id="againBtn">Scan</button>
-  <button class="act" id="searchBtn">Search</button>
-  <button class="act" id="reloadBtn">Reload</button>
-  <button class="act" id="setBtn"><span class="feed-dot" id="feedDot"></span>Settings</button>
-</div>
-
+<div class="lists-view" id="listsView">
 <div class="panes" role="tablist">
   <button id="paneRecent" role="tab" aria-selected="true">Recent</button>
   <button id="paneList" role="tab" aria-selected="false">List</button>
@@ -489,14 +567,6 @@ button:focus-visible, a:focus-visible { outline:2px solid var(--focus); outline-
   </div>
   <div id="rows"></div>
 </div>
-
-<section class="serial-work" aria-label="Match serial numbers">
- <div class="serial-target"><span>Selected model</span><b id="serialModel">Choose a model first</b><p id="serialModelDetail">Scan its product barcode or search for the exact model. Then scan each serial label.</p><button class="mini go" id="serialChoose">Choose model</button></div>
- <div class="serial-status" id="serialStatus" role="status" aria-live="polite">No serials scanned yet.</div>
- <div class="serial-manual"><input id="serialInput" class="search-input" aria-label="Serial number" placeholder="Or type a serial" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"><button class="mini" id="serialAdd">Add</button></div>
- <div class="serial-actions"><button class="mini go" id="serialSave" disabled>Save matches</button><button class="mini" id="serialClear" disabled>Clear scans</button></div>
- <div id="serialRows"></div><div class="serial-sync" id="serialSync"></div>
-</section>
 <!-- label mode: a scanned run of parts, copied to the Mac for Label Studio -->
 <section class="label-work" aria-label="Make bag labels">
  <div class="label-status" id="labelStatus" role="status" aria-live="polite">Tap Label on an item to add it here.</div>
@@ -505,6 +575,21 @@ button:focus-visible, a:focus-visible { outline:2px solid var(--focus); outline-
  <textarea id="labelFallback" class="search-input" rows="4" readonly hidden aria-label="Scanned list to copy"></textarea>
  <p class="label-note">On the Mac: Label Studio → Parts bags → <b>Paste a scanned list</b> → paste. One label per part, using the paper and size already set there. This list stays on this phone and is never sent to the counter.</p>
 </section>
+</div>
+<section class="serial-work" aria-label="Match serial numbers">
+ <div class="serial-target"><span>Selected model</span><b id="serialModel">Choose a model first</b><p id="serialModelDetail">Scan its product barcode or search for the exact model. Then scan each serial label.</p><button class="mini go" id="serialChoose">Choose model</button></div>
+ <div class="serial-status" id="serialStatus" role="status" aria-live="polite">No serials scanned yet.</div>
+ <div class="serial-manual"><input id="serialInput" class="search-input" aria-label="Serial number" placeholder="Or type a serial" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"><button class="mini" id="serialAdd">Add</button></div>
+ <div class="serial-actions"><button class="mini go" id="serialSave" disabled>Save matches</button><button class="mini" id="serialClear" disabled>Clear scans</button></div>
+ <div id="serialRows"></div><div class="serial-sync" id="serialSync"></div>
+</section>
+
+<nav class="tabbar" aria-label="MPE Scan">
+  <button class="tab" id="againBtn" aria-current="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5h3M20 8V5h-3M4 16v3h3M20 16v3h-3M7 12h10"/></svg><span id="againLabel">Scan</span></button>
+  <button class="tab" id="searchBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>Search</button>
+  <button class="tab" id="listsBtn" aria-current="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01"/></svg><span class="pill zero" id="listsCount">0</span>Lists</button>
+  <button class="tab" id="setBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg><span class="feed-dot" id="feedDot"></span>More</button>
+</nav>
 
 <!-- search / bind sheet -->
 <div class="sheet" id="searchSheet">
@@ -576,40 +661,6 @@ button:focus-visible, a:focus-visible { outline:2px solid var(--focus); outline-
   </div>
 </div>
 
-<!-- A correction to a part Master already has. It queues for Bridge Pull and
-     changes nothing until Trevor applies it in Tools. -->
-<div class="sheet" id="editItemSheet">
-  <div class="sheet-panel">
-    <div class="sheet-top">
-      <div class="sheet-title">Edit item</div>
-      <button class="mini" id="editItemClose">Close</button>
-    </div>
-    <div class="new-item-code">PN <b id="editItemPn"></b><span id="editItemMake"></span></div>
-    <div class="sheet-body">
-      <div class="new-item-form">
-        <div class="new-item-field">
-          <label for="editItemName">Description</label>
-          <input class="new-item-input" id="editItemName" type="text"
-                 autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true">
-          <div class="new-item-help" id="editItemNameNow"></div>
-        </div>
-        <div class="new-item-field">
-          <label for="editItemPrice">List price</label>
-          <input class="new-item-input" id="editItemPrice" type="text" placeholder="29.99"
-                 autocomplete="off" autocorrect="off" inputmode="decimal" spellcheck="false">
-          <div class="new-item-help" id="editItemPriceNow"></div>
-        </div>
-        <div class="new-item-help" id="editItemState"></div>
-        <div class="new-item-actions">
-          <button class="new-item-back" id="editItemRevert">Revert to Master</button>
-          <button class="new-item-save" id="editItemSave">Save for Bridge</button>
-        </div>
-        <div class="new-item-help">Queued for your approval in Tools → Bridge Pull. Nothing here changes Master, the POS, or what the counter charges today.</div>
-      </div>
-    </div>
-  </div>
-</div>
-
 <!-- Shelf finds still to be created in Master. Survives Clear and Send. -->
 <div class="sheet" id="backlogSheet">
   <div class="sheet-panel">
@@ -626,10 +677,31 @@ button:focus-visible, a:focus-visible { outline:2px solid var(--focus); outline-
 <div class="sheet" id="setSheet">
   <div class="sheet-panel">
     <div class="sheet-top">
-      <div class="sheet-title">Settings</div>
+      <div class="sheet-title">More</div>
       <button class="mini" id="setClose">Close</button>
     </div>
     <div class="sheet-body">
+      <div class="set-row">
+        <div class="set-main">
+          <div class="set-label">Match serial numbers</div>
+          <div class="set-help">One model, then scan each serial label.</div>
+        </div>
+        <button class="mini" id="moreSerials">Open</button>
+      </div>
+      <div class="set-row">
+        <div class="set-main">
+          <div class="set-label">Items to add to Master</div>
+          <div class="set-help" id="backlogHelp">—</div>
+        </div>
+        <button class="mini" id="backlogBtn">Open</button>
+      </div>
+      <div class="set-row">
+        <div class="set-main">
+          <div class="set-label">Reload the page</div>
+        </div>
+        <button class="mini" id="reloadBtn">Reload</button>
+      </div>
+      <div class="set-head">Settings</div>
       <div class="set-row" id="signRow">
         <div class="set-main">
           <div class="set-label" id="signLabel">Scanner connection</div>
@@ -654,7 +726,7 @@ button:focus-visible, a:focus-visible { outline:2px solid var(--focus); outline-
       <div class="set-row" id="costRow">
         <div class="set-main">
           <div class="set-label">Show cost and margin</div>
-          <div class="set-help">Off by default so nothing sensitive is on screen in front of a customer.</div>
+          <div class="set-help">Turn off when a customer can see the screen.</div>
         </div>
         <div class="sw" id="costSw"><i></i></div>
       </div>
@@ -678,13 +750,6 @@ button:focus-visible, a:focus-visible { outline:2px solid var(--focus); outline-
           <div class="set-help" id="pendHelp">—</div>
         </div>
         <button class="mini" id="flushBtn">Send now</button>
-      </div>
-      <div class="set-row">
-        <div class="set-main">
-          <div class="set-label">Items to add to Master</div>
-          <div class="set-help" id="backlogHelp">—</div>
-        </div>
-        <button class="mini" id="backlogBtn">Open</button>
       </div>
       <div class="set-row">
         <div class="set-main">
@@ -745,9 +810,12 @@ button:focus-visible, a:focus-visible { outline:2px solid var(--focus); outline-
    the `Codes`, `Lists`, `Prices`, and `New Items` Bridge tabs, with every
    write verified by an exact read-back before its local queue clears.
 
-   WRITES TO:     Bridge `Codes`, `Lists`, `Prices`, and `New Items`; browser storage
+   WRITES TO:     Bridge `Codes`, `Lists`, `Prices`, and `New Items`; browser storage.
+                  On the MPE Mobile copy only: Unit Stock and price changes go to
+                  MPE Mobile (/api/phone), which the Mac applies (Trevor, 2026-11-28).
    DOES NOT TOUCH: master.db, MASTERPRICE.xlsx, List/Cost/MSRP, the POS feed,
-                   QBO, transactions, or anything the counter POS owns.
+                   QBO, transactions, or anything the counter POS owns (the MPE
+                   Mobile price save above is the one way List/Cost/MSRP change).
 
    This is deliberately a separate page from index.html. The counter POS is
    a transaction machine with customers, discounts, packages, serials and
@@ -845,9 +913,8 @@ let warrantyModelMap = new Map();
 let list = [];
 let feedStamp = '';
 let bindTarget = null;         // list entry awaiting a manual part match
-let card = null;                // { part, meta, entry? } behind the Add to list / Label / Edit buttons
+let card = null;                // { part, meta, entry?, mobile?, pend? } behind Add to list / Label / Change
 let newItemTarget = null;      // unresolved UPC being described for later Master setup
-let editTarget = null;         // matched row whose List/Description is being corrected
 let backlogTarget = null;      // backlog record being re-opened from the backlog sheet
 let flushPromise = null;
 let changeFlushPromise = null;
@@ -1962,7 +2029,8 @@ function queueCodeUnbind(rawCode, format) {
 // ── ITEM CHANGE QUEUE (Prices tab) ────────────────────────────────────────
 // WRITES TO: Bridge `Prices` tab — Part Number, New List, New Description,
 //            Make, Date, New Cost. New Cost is always blank from this page.
-// TRIGGER:   Trevor saves an edit in the item sheet on a row that matched Master.
+// TRIGGER:   Trevor sends a List or description change from the card's Change
+//            editor, on every copy of this page except MPE Mobile's.
 // DOES NOT TOUCH: master.db, MASTERPRICE.xlsx, the POS JSON feed, `Codes`,
 //            `Lists`, or QBO.
 //
@@ -2586,7 +2654,7 @@ async function startCamera() {
 
 async function afterCameraUp() {
   $('camStop').hidden = false;
-  $('againBtn').textContent = 'Stop scanning';
+  $('againLabel').textContent = 'Stop';
   setCamStatus('Ready — center one barcode on the green line');
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
 }
@@ -2607,7 +2675,7 @@ function stopCamera() {
   $('camStop').hidden = true;
   $('camIdle').classList.remove('hidden');
   $('startBtn').textContent = 'Start camera';
-  $('againBtn').textContent = 'Scan';
+  $('againLabel').textContent = 'Scan';
   setCamStatus('');
 }
 
@@ -2923,14 +2991,12 @@ $('rows').addEventListener('click', ev => {
   if (act === 'unmatch') { unmatchEntry(entry); return; }
   if (entry.unresolved) entry.newItem ? openNewItemDetails(entry) : openSearch({ bind: entry });
   else {
-    // Tapping used to only redraw the hero with what the row already says. The
-    // sheet shows the same identity AND is where a wrong price or name gets
-    // corrected, so the tap now opens it.
-    showHero({
-      make: entry.make, desc: entry.desc, price: entry.price, was: entry.was,
-      onSale: entry.onSale, meta: entry.pn, cost: entry.cost
-    });
-    openItemEdit(entry);
+    // A matched row opens its card (Change corrects it there). A part no longer in the
+    // catalog still opens, built from what the row carries.
+    const part = exactScanParts(entry.pn).find(p => String(p.make || '') === String(entry.make || ''))
+      || { pn: entry.pn, og: entry.og, make: entry.make, desc: entry.desc, list: masterListOf(entry), cost: entry.cost, warranty: entry.warranty };
+    showPricePart(part, entry.serial);
+    setCard(part, { serial: entry.serial }, entry);
   }
 });
 
@@ -2956,22 +3022,24 @@ function unmatchEntry(entry) {
 
 // ── HERO ──────────────────────────────────────────────────────────────────
 const HERO_IDLE = { desc: 'Nothing scanned yet', meta: 'Same prices the counter charges, sale rules included.' };
+var heroShown = null;            // { price, cost } on the card now; var because showHero can run early
 function showHero({ make = '', desc = '', price = null, was = 0, onSale = false, meta = '', cost = 0, flag = false, bad = false } = {}) {
   if (!desc && price == null) { desc = HERO_IDLE.desc; meta = meta || HERO_IDLE.meta; }
-  card = null; $('cardActs').hidden = true;      // only setCard() offers actions
+  card = null; $('cardActs').hidden = true; $('cardEdit').hidden = true;   // only setCard() offers actions
+  edit = null;                                                           // a new card ends any edit in progress
+  heroShown = price == null ? null : { price, cost };
   renderStockRow();
   const hero = $('hero');
   hero.className = 'hero' + (flag ? ' flag' : '') + (bad ? ' bad' : '') + (price == null ? ' empty' : '');
   $('heroMake').textContent = make;
   $('heroDesc').textContent = desc;
   $('heroPrice').textContent = price == null ? '' : money(price);
-  $('heroPrice').className = 'hero-price' + (onSale ? ' sale' : '');
   $('heroWas').hidden = !was; $('heroWas').textContent = was ? money(was) : '';
   $('heroTag').hidden = !onSale;
+  $('heroListLabel').hidden = price == null || onSale;
   $('heroMeta').textContent = meta;
-  $('heroCost').textContent = cost > 0 && price > 0
-    ? `Cost ${money(cost)} · margin ${((price - cost) / price * 100).toFixed(1)}%`
-    : (cost > 0 ? `Cost ${money(cost)}` : '');
+  $('editItemState').textContent = ''; $('editItemState').className = 'edit-note';
+  renderPriceEdit();
 }
 
 // ── SEARCH ────────────────────────────────────────────────────────────────
@@ -3099,116 +3167,6 @@ function saveNewItemDetails() {
   schedulePendingCodesFlush();
 }
 
-// ── EDIT A MATCHED ITEM ───────────────────────────────────────────────────
-// The shelf sticker is the reason this exists: the part resolved, but the price
-// on it disagrees with Master, and the correction has to be captured while the
-// item is still in hand.
-function masterListOf(entry) {
-  // `list` is carried on rows scanned since this feature; older rows in local
-  // storage fall back to the regular price, which is List whenever the item is
-  // not on sale and the struck-through figure when it is.
-  const n = Number(entry.list) || Number(entry.was) || Number(entry.price) || 0;
-  return n > 0 ? n : 0;
-}
-
-function openItemEdit(entry) {
-  if (!entry || entry.unresolved || !String(entry.pn || '').trim()) return;
-  editTarget = entry;
-  const queued = entry.pendingChange;
-  const masterList = Number(entry.masterList) || masterListOf(entry);
-  const masterDesc = String(entry.masterDesc || entry.desc || '');
-  $('editItemPn').textContent = entry.pn;
-  $('editItemMake').textContent = entry.make || '';
-  $('editItemName').value = String(entry.desc || '');
-  $('editItemPrice').value = masterList ? String(queued && queued.newPrice !== '' ? queued.newPrice : masterList) : '';
-  $('editItemNameNow').textContent = `Master has “${masterDesc}”.`;
-  $('editItemPriceNow').textContent = masterList
-    ? `Master List is ${money(masterList)}${entry.onSale ? ' — this item is on sale, so the counter is charging less today.' : '.'}`
-    : 'Master has no List price for this part.';
-  renderEditState();
-  openSheet('editItemSheet');
-}
-
-function renderEditState() {
-  const entry = editTarget;
-  const el = $('editItemState');
-  const revert = $('editItemRevert');
-  if (!entry) { el.textContent = ''; return; }
-  const queued = entry.pendingChange;
-  revert.disabled = !queued;
-  revert.style.visibility = queued ? '' : 'hidden';
-  if (!queued) { el.textContent = ''; return; }
-  const bits = [];
-  if (queued.newPrice !== '') bits.push(`List ${money(queued.listPrice || 0)} → ${money(queued.newPrice)}`);
-  if (queued.newDesc) bits.push(`renamed to “${queued.newDesc}”`);
-  el.textContent = bits.length ? `Queued: ${bits.join(' · ')}` : '';
-}
-
-function parseMoneyInput(value) {
-  const cleaned = String(value ?? '').replace(/[$,\s]/g, '').trim();
-  if (!cleaned) return null;
-  const n = Number(cleaned);
-  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : NaN;
-}
-
-function saveItemEdit() {
-  const entry = editTarget;
-  if (!entry || !(entry.detached || list.some(e => e.id === entry.id))) { closeSheet('editItemSheet'); return; }
-  const masterList = Number(entry.masterList) || masterListOf(entry);
-  const masterDesc = String(entry.masterDesc || entry.desc || '');
-  const typedDesc = $('editItemName').value.trim();
-  const typedPrice = parseMoneyInput($('editItemPrice').value);
-  if (Number.isNaN(typedPrice)) { toast('That price is not a number'); return; }
-
-  const priceChanged = typedPrice !== null && masterList > 0 && Math.abs(typedPrice - masterList) > 0.004;
-  const descChanged = !!typedDesc && typedDesc !== masterDesc;
-  if (!priceChanged && !descChanged) {
-    clearItemChange(entry.pn);
-    delete entry.pendingChange;
-    entry.masterList = masterList; entry.masterDesc = masterDesc;
-    entry.desc = masterDesc;
-    entry.price = entry.onSale ? entry.price : (masterList || entry.price);
-    persistList();
-    closeSheet('editItemSheet');
-    editTarget = null;
-    toast('Back to what Master has');
-    return;
-  }
-
-  // Remember what Master said BEFORE the row starts showing the proposal, or a
-  // second edit would compare the new price against the new price.
-  entry.masterList = masterList;
-  entry.masterDesc = masterDesc;
-  // Kept ON THE ROW, not read back out of the pending queue. The queue empties
-  // the moment it syncs to `Prices`, so a note sourced from it appeared only on
-  // whichever rows happened not to have flushed yet before Send.
-  entry.pendingChange = {
-    listPrice: masterList,
-    newPrice: priceChanged ? typedPrice : '',
-    newDesc: descChanged ? typedDesc : ''
-  };
-  queueItemChange({
-    pn: entry.pn, make: entry.make,
-    newPrice: priceChanged ? typedPrice : NaN,
-    newDesc: descChanged ? typedDesc : '',
-    listPrice: masterList,
-    origDesc: masterDesc
-  });
-  if (descChanged) entry.desc = typedDesc;
-  // Show the price he decided on. The counter deliberately rebuilds every line
-  // from Master when it loads a phone list, so this stays a quote either way.
-  if (priceChanged && !entry.onSale) entry.price = typedPrice;
-  persistList();
-  closeSheet('editItemSheet');
-  editTarget = null;
-  showHero({
-    make: entry.make, desc: entry.desc, price: entry.price, was: entry.was, onSale: entry.onSale,
-    meta: `${entry.pn} · change queued for Bridge`, cost: entry.cost
-  });
-  toast('Queued — approve it in Tools');
-  schedulePendingCodesFlush();
-}
-
 // ── BACKLOG SHEET ─────────────────────────────────────────────────────────
 function renderBacklog() {
   const box = $('backlogList');
@@ -3277,24 +3235,6 @@ function saveBacklogRecord() {
   openSheet('backlogSheet');
   toast('Saved');
   schedulePendingCodesFlush();
-}
-
-function revertItemEdit() {
-  const entry = editTarget;
-  if (!entry) { closeSheet('editItemSheet'); return; }
-  // Once it has synced it belongs to the shop sheet, exactly as a synced barcode
-  // binding does. Say so rather than implying the Bridge row went away.
-  const stillLocal = !!queuedChangeFor(entry.pn);
-  clearItemChange(entry.pn);
-  delete entry.pendingChange;
-  const masterList = Number(entry.masterList) || masterListOf(entry);
-  if (entry.masterDesc) entry.desc = entry.masterDesc;
-  if (!entry.onSale && masterList) entry.price = masterList;
-  entry.masterList = masterList;
-  persistList();
-  closeSheet('editItemSheet');
-  editTarget = null;
-  toast(stillLocal ? 'Change removed' : 'Already sent — skip it in Bridge Pull');
 }
 
 function renderHits(parts) {
@@ -3401,7 +3341,8 @@ function enterScannerMode(id) {
   bindTarget = null;
   scannerMode = id;
   document.body.dataset.mode = id;
-  $('leaveMode').textContent = id === 'serial' ? '\u2039 Scan' : 'Serials';
+  $('leaveMode').hidden = id !== 'serial';
+  $('moreSerials').textContent = id === 'serial' ? 'Leave' : 'Open';
   $('modeTitle').textContent = SCANNER_MODES[id].title;
   $('modeHint').textContent = SCANNER_MODES[id].hint;
   if (id === 'serial') renderSerialWork(); else showHero();
@@ -3478,11 +3419,13 @@ async function stockPost(body) {
   try {
     const r = await fetch('/api/phone', { method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-MPE': '1' }, body: JSON.stringify(body) });
-    return r.ok;
+    if (!r.ok) return false;                       // a 503 is never "sent"
+    return (await r.json().catch(() => null))?.queued === true;
   } catch (e) { return false; }
 }
 // The Mac answers in about a minute: ask every 3 s for up to 3 min.
-function stockWatch(cid, done) {
+// Shared with the card's price editor, which passes its own "not confirmed" words.
+function stockWatch(cid, done, unconfirmed = 'Check Unit Stock') {
   const start = Date.now();
   let applyingSince = 0;
   const tick = async () => {
@@ -3495,7 +3438,7 @@ function stockWatch(cid, done) {
     const now = Date.now();
     if (res && res.state === 'applying' && !applyingSince) applyingSince = now;
     if ((applyingSince && now - applyingSince >= STOCK_APPLYING_MS) || now - start >= STOCK_WAIT_MS) {
-      done({ ok: false, check: true, message: 'Check Unit Stock' }); return;
+      done({ ok: false, check: true, message: unconfirmed }); return;
     }
     setTimeout(tick, STOCK_POLL_MS);
   };
@@ -3548,21 +3491,27 @@ function renderStockRow() {
   const g = stockGroupFor(part);
   const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text != null) n.textContent = text; return n; };
   const btn = (label, run) => { const b = el('button', 'mini', label); b.addEventListener('click', run); return b; };
-  const info = el('div', 'stock-info');
   const note = stockAgo();
   if (g) {
+    // Tapping the count opens Set count; − and + are one each.
     const waiting = stockPending.some(p => p.gid === g.id && p.state === 'wait');
-    info.append(el('span', waiting ? 'stock-wait' : '', `On hand ${stockShown(g)}${waiting ? '…' : ''}`),
-      el('span', '', ` · Enroute ${Number(g.enroute) || 0} · Keep ${Number(g.target) || 0}`));
+    const info = btn('', () => openStockSheet('count', part, g));
+    info.className = 'stock-info';
+    const big = el('span', 'stock-big' + (waiting ? ' stock-wait' : ''), `${stockShown(g)} on hand${waiting ? '…' : ''}`);
+    big.append(el('i', '', 'Set count ›'));
+    info.append(big, el('span', '', `Keep ${Number(g.target) || 0} · Enroute ${Number(g.enroute) || 0}`));
     if ((Number(g.qtyToOrder) || 0) > 0) info.append(el('span', '', ' · '), el('b', 'stock-need', `Need ${Number(g.qtyToOrder)}`));
     if (note) info.append(el('small', '', note));
-    row.replaceChildren(info, btn('−1', () => stockChange(g, 'adjust', -1)), btn('+1', () => stockChange(g, 'adjust', 1)),
-      btn('Set count', () => openStockSheet('count', part, g)));
+    const less = btn('−', () => stockChange(g, 'adjust', -1)), more = btn('+', () => stockChange(g, 'adjust', 1));
+    less.ariaLabel = 'One less'; more.ariaLabel = 'One more';
+    row.replaceChildren(info, less, more);
   } else {
     const busy = stockTracking.has(stockKey(part._salePn || part.pn));
-    info.append(el('span', '', 'Not in Unit Stock'));
+    const info = el('div', 'stock-info');
+    info.append(el('span', 'stock-big', 'Not in Unit Stock'));
     if (note) info.append(el('small', '', note));
     const b = btn(busy ? 'Starting…' : 'Start tracking', () => openStockSheet('track', part, null));
+    b.className = 'mini word';
     b.disabled = busy;
     row.replaceChildren(info, b);
   }
@@ -3624,6 +3573,300 @@ $('ssClose').addEventListener('click', closeStockSheet);
 stockStart();
 // ── END UNIT STOCK ────────────────────────────────────────────────────────
 
+// ── PRICE EDIT ────────────────────────────────────────────────────────────
+// Change on the card edits the number in place. Two behaviours by origin (the
+// same onMobileOrigin() check Unit Stock uses):
+//  - MPE Mobile (Trevor, 2026-11-28): Save writes Master through MPE Mobile
+//    (`price_set`, contract Mobile/PHONE_STOCK_CONTRACT.md). List, Cost, MSRP and
+//    description; money in whole cents, each sent field with its was_ partner.
+//    It reuses the Unit Stock post / poll / client id code.
+//  - Everywhere else: List and description only queue a proposal to Bridge
+//    `Prices` (queueItemChange), approved in Tools. Nothing calls /api/phone.
+var edit = null;                 // { entry, part, field, mobile, base, draft } while editing; var: showHero runs early
+const PRICE_FIELDS = ['list', 'cost', 'msrp'];
+const toCents = n => Math.round((Number(n) || 0) * 100);
+// The one margin formula on this page (the card's Margin cell, live while typing).
+function marginText(price, cost) {
+  return price > 0 && cost > 0 ? `${((price - cost) / price * 100).toFixed(1)}%` : '—';
+}
+function masterListOf(entry) {
+  // `list` is carried on rows scanned since this feature; older rows in local
+  // storage fall back to the regular price, which is List whenever the item is
+  // not on sale and the struck-through figure when it is.
+  const n = Number(entry.list) || Number(entry.was) || Number(entry.price) || 0;
+  return n > 0 ? n : 0;
+}
+function parseMoneyInput(value) {
+  const cleaned = String(value ?? '').replace(/[$,\s]/g, '').trim();
+  if (!cleaned) return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : NaN;
+}
+// MSRP and fresh cost come from MPE Mobile's price list (the POS feed has no MSRP).
+// Dollars there, cents here; a blank is 0. Never on the scan path: the card paints first.
+async function fetchMobilePrice(pn, make) {
+  try {
+    const r = await fetch('/api/search?k=prices&q=' + encodeURIComponent(pn), { credentials: 'same-origin', headers: { 'X-MPE': '1' } });
+    if (!r.ok) return null;
+    const key = MPEPartNumber.norm(pn), mk = String(make || '').trim().toUpperCase();
+    const rows = (await r.json())?.prices;
+    const row = Array.isArray(rows) ? rows.find(x => MPEPartNumber.norm(x?.pn_raw) === key
+      && String(x?.make || '').trim().toUpperCase() === mk) : null;
+    return row ? { list: toCents(row.list), cost: toCents(row.cost), msrp: toCents(row.msrp) } : null;
+  } catch (e) { return null; }
+}
+function cardPn(part) { return String(part?._salePn || part?.pn || ''); }
+// The card's look, from the card's own state (pending change shown dimmed).
+function paintCard() {
+  const kept = card;
+  if (!kept) return;
+  const part = kept.part, v = pricing(part), pend = kept.pend || {};
+  showHero({ make: part.make, desc: pend.description ?? part.desc,
+    price: pend.list != null && !v.onSale ? pend.list : v.price, was: v.was, onSale: v.onSale,
+    meta: [part.pn, kept.meta?.serial && `Serial ${kept.meta.serial}`].filter(Boolean).join(' · '),
+    cost: Number(part.cost) || 0 });
+  card = kept;
+  cardExtras();
+}
+function cardExtras() {
+  $('cardActs').hidden = !card; $('cardEdit').hidden = !card;
+  $('hero').classList.toggle('wait', !!card?.pend);
+  renderStockRow(); renderPriceEdit();
+}
+function cardShown() {
+  cardExtras();
+  const kept = card;
+  if (!kept || !onMobileOrigin()) return;
+  fetchMobilePrice(cardPn(kept.part), kept.part.make).then(m => {
+    if (!m || card !== kept) return;
+    kept.mobile = m; renderNums();
+  });
+}
+function renderNums() {
+  const box = $('heroNums'), shown = heroShown;
+  box.hidden = !shown;
+  if (!shown) return;
+  const e = edit, m = card?.mobile, pend = card?.pend || {};
+  const cost = e ? e.draft.cost : (pend.cost ?? (m ? m.cost / 100 : shown.cost));
+  const price = e ? e.draft.list : (pend.list ?? shown.price);
+  const msrp = e ? e.draft.msrp : (pend.msrp ?? (m ? m.msrp / 100 : 0));
+  $('heroCost').textContent = cost > 0 ? money(cost) : '—';
+  $('heroMargin').textContent = marginText(price, cost);
+  $('heroMsrp').textContent = msrp > 0 ? money(msrp) : '—';
+  const mobile = !!card && onMobileOrigin();
+  $('numCost').disabled = !mobile;
+  $('numMsrp').disabled = !mobile || !m;           // the read failed: a dash, not editable
+  $('numCost').classList.toggle('on', e?.field === 'cost');
+  $('numMsrp').classList.toggle('on', e?.field === 'msrp');
+}
+function editNote(text, kind = '') {
+  $('editItemState').textContent = text;
+  $('editItemState').className = 'edit-note' + (kind ? ' ' + kind : '');
+}
+function renderPriceEdit() {
+  const on = !!edit;
+  $('editLine').hidden = !on; $('heroPriceLine').hidden = on;
+  $('editItemName').hidden = !on; $('heroDesc').hidden = on; $('editTools').hidden = !on;
+  if (on) {
+    const e = edit;
+    $('editFieldLabel').textContent = { list: 'List', cost: 'Cost', msrp: 'MSRP' }[e.field];
+    $('editItemSave').textContent = e.mobile ? 'Save' : 'Send for approval';
+    $('editItemRevert').hidden = e.mobile || !e.entry.pendingChange;
+    const base = e.base[e.field];
+    const queued = !e.mobile && e.entry.pendingChange;
+    editNote([
+      base > 0 ? `Was ${money(base)}.` : 'Was blank.',
+      document.body.classList.contains('show-cost') && e.draft.cost > 0 ? 'Margin updates as you type.' : '',
+      e.field === 'list' && e.entry.onSale ? 'On sale, so the counter charges less today.' : '',
+      queued ? 'A change is already waiting for approval.' : '',
+      e.mobile ? stockAgo() : ''
+    ].filter(Boolean).join(' '));
+  }
+  renderNums();
+}
+function openPriceEdit(field = 'list') {
+  if (!card || scannerMode !== 'scan') return;
+  const mobile = onMobileOrigin();
+  if (field !== 'list' && !mobile) return;
+  if (field === 'msrp' && !card.mobile) return;
+  if (card.pend) { toast('Wait for the Mac to confirm the last change'); return; }
+  if (edit) { switchPriceField(field); return; }
+  const part = card.part, m = card.mobile;
+  const entry = card.entry = card.entry || { ...entryFromPart(part), detached: true };
+  const base = {
+    list: Number(entry.masterList) || masterListOf(entry),
+    cost: m ? m.cost / 100 : Number(part.cost) || 0,
+    msrp: m ? m.msrp / 100 : 0,
+    description: String(entry.masterDesc || part.desc || '')
+  };
+  const queued = !mobile && entry.pendingChange;
+  edit = { entry, part, field, mobile, base, draft: { ...base,
+    list: queued && queued.newPrice !== '' ? queued.newPrice : base.list,
+    description: queued && queued.newDesc ? queued.newDesc : base.description } };
+  $('editItemName').value = edit.draft.description;
+  switchPriceField(field);
+}
+function switchPriceField(field) {
+  edit.field = field;
+  const n = edit.draft[field];
+  $('editItemPrice').value = Number.isFinite(n) && (n > 0 || field === 'list') ? n.toFixed(2) : '';
+  renderPriceEdit();
+  setTimeout(() => { try { $('editItemPrice').focus(); $('editItemPrice').select(); } catch (e) {} }, 30);
+}
+function typedPriceEdit() {
+  if (!edit) return;
+  const n = parseMoneyInput($('editItemPrice').value);
+  edit.draft[edit.field] = n === null ? (edit.field === 'list' ? NaN : 0) : n;   // a blank cost or MSRP clears it
+  renderNums();
+}
+function cancelPriceEdit() { edit = null; paintCard(); }
+function savePriceEdit() {
+  const e = edit;
+  if (!e || card?.part !== e.part) { edit = null; return; }
+  typedPriceEdit();
+  if (!(e.draft.list > 0)) { editNote('List must be a number above 0, like 29.99.', 'bad'); return; }
+  if (PRICE_FIELDS.some(f => Number.isNaN(e.draft[f]))) { editNote('That is not a number.', 'bad'); return; }
+  e.draft.description = $('editItemName').value.trim();
+  if (e.mobile) saveMobilePrice(e); else saveBridgeProposal(e);
+}
+// MPE Mobile: a real save. The new number shows dimmed until the Mac confirms.
+function saveMobilePrice(e) {
+  const kept = card, cid = stockId();
+  const body = { kind: 'price_set', client_id: cid, pn: cardPn(e.part), make: String(e.part.make || '') };
+  const pend = {};
+  for (const f of PRICE_FIELDS) {
+    if (f === 'msrp' && !kept.mobile) continue;
+    if (toCents(e.draft[f]) === toCents(e.base[f])) continue;
+    body[f] = toCents(e.draft[f]); body['was_' + f] = toCents(e.base[f]); pend[f] = e.draft[f];
+  }
+  if (e.draft.description && e.draft.description !== e.base.description) {
+    body.description = e.draft.description; body.was_description = e.base.description; pend.description = e.draft.description;
+  }
+  edit = null;
+  if (!Object.keys(pend).length) { paintCard(); editNote('Nothing changed.'); return; }
+  kept.pend = pend;
+  paintCard(); editNote('Saving…');
+  const say = (text, kind) => { if (card === kept) { paintCard(); editNote(text, kind); } else toast(text, kind === 'bad' ? 3600 : 2400, kind === 'bad'); };
+  stockPost(body).then(sent => {
+    if (!sent) { kept.pend = null; say('Not saved. Try again.', 'bad'); return; }
+    stockWatch(cid, res => {
+      kept.pend = null;
+      // On ok the Mac's values are the truth (what was sent if it gave none); a refusal
+      // that carries values ("Changed on the Mac since you looked.") shows those.
+      const truth = res.values || (res.ok === true ? Object.fromEntries(Object.entries(body)
+        .filter(([k]) => PRICE_FIELDS.includes(k) || k === 'description')) : null);
+      if (truth) applyPriceValues(kept, truth);
+      if (res.ok === true) say('Saved. On the counters in about a minute.', 'ok');
+      else say(res.message || 'Not saved.', res.check ? '' : 'bad');
+    }, 'Check Price Lookup on the Mac');
+  });
+}
+// The Mac's values (cents) are the truth: the card, the catalog copy, list rows and Recent.
+function applyPriceValues(kept, v) {
+  const part = kept.part, key = normalizePN(cardPn(part)), make = String(part.make || '').toUpperCase();
+  const same = x => !!x && String(x.make || '').toUpperCase() === make
+    && (normalizePN(x._salePn || x.pn) === key || normalizePN(x.pn) === normalizePN(part.pn));
+  const num = n => (Number.isFinite(Number(n)) && n !== null && n !== '' ? Number(n) : null);
+  const lc = num(v.list), cc = num(v.cost), mc = num(v.msrp);
+  const desc = typeof v.description === 'string' && v.description.trim() ? v.description.trim() : '';
+  for (const p of new Set([part, ...partsArray.filter(same)])) {
+    if (lc != null) p.list = lc / 100;
+    if (cc != null) p.cost = cc / 100;
+    if (desc) p.desc = desc;
+  }
+  kept.mobile = { list: lc ?? kept.mobile?.list ?? toCents(part.list), cost: cc ?? kept.mobile?.cost ?? toCents(part.cost),
+    msrp: mc ?? kept.mobile?.msrp ?? 0 };
+  if (kept.entry) Object.assign(kept.entry, { list: Number(part.list) || 0, cost: Number(part.cost) || 0, desc: part.desc, masterList: 0, masterDesc: '' });
+  let rows = false;
+  for (const row of list) {
+    if (row.unresolved || !same(row)) continue;
+    const pr = pricing(part);
+    Object.assign(row, { list: Number(part.list) || 0, cost: Number(part.cost) || 0, desc: part.desc, masterList: 0, masterDesc: '' });
+    if (!row.bulkQuoted) Object.assign(row, { price: pr.price, was: pr.was, onSale: pr.onSale });
+    rows = true;
+  }
+  if (rows) persistList();
+  let seen = false;
+  for (const r of recent) {
+    if (r.unknown || normalizePN(r.pn) !== normalizePN(part.pn) || String(r.make || '').toUpperCase() !== make) continue;
+    r.price = pricing(part).price; r.desc = part.desc; seen = true;
+  }
+  if (seen) { save(K_RECENT, recent); renderRecent(); }
+}
+// Everywhere else: a proposal to Bridge `Prices`, unchanged underneath. Tools approves it.
+function saveBridgeProposal(e) {
+  const entry = e.entry;
+  const masterList = e.base.list, masterDesc = e.base.description;
+  const typedDesc = e.draft.description, typedPrice = e.draft.list;
+  const priceChanged = masterList > 0 && Math.abs(typedPrice - masterList) > 0.004;
+  const descChanged = !!typedDesc && typedDesc !== masterDesc;
+  edit = null;
+  if (!priceChanged && !descChanged) {
+    clearItemChange(entry.pn);
+    delete entry.pendingChange;
+    entry.masterList = masterList; entry.masterDesc = masterDesc;
+    entry.desc = masterDesc;
+    entry.price = entry.onSale ? entry.price : (masterList || entry.price);
+    persistList();
+    paintCard(); editNote('Back to what Master has.');
+    return;
+  }
+  // Remember what Master said BEFORE the row starts showing the proposal, or a
+  // second edit would compare the new price against the new price.
+  entry.masterList = masterList;
+  entry.masterDesc = masterDesc;
+  // Kept ON THE ROW, not read back out of the pending queue. The queue empties
+  // the moment it syncs to `Prices`, so a note sourced from it appeared only on
+  // whichever rows happened not to have flushed yet before Send.
+  entry.pendingChange = {
+    listPrice: masterList,
+    newPrice: priceChanged ? typedPrice : '',
+    newDesc: descChanged ? typedDesc : ''
+  };
+  queueItemChange({
+    pn: entry.pn, make: entry.make,
+    newPrice: priceChanged ? typedPrice : NaN,
+    newDesc: descChanged ? typedDesc : '',
+    listPrice: masterList,
+    origDesc: masterDesc
+  });
+  if (descChanged) entry.desc = typedDesc;
+  // The counter rebuilds every line from Master when it loads a phone list, so a
+  // row's price stays a quote either way.
+  if (priceChanged && !entry.onSale) entry.price = typedPrice;
+  persistList();
+  paintCard();
+  editNote('Sent to Tools for approval. Nothing changes until it is approved on the Mac.', 'ok');
+  schedulePendingCodesFlush();
+}
+function revertItemEdit() {
+  const e = edit;
+  if (!e) return;
+  const entry = e.entry;
+  // Once it has synced it belongs to the shop sheet, exactly as a synced barcode
+  // binding does. Say so rather than implying the Bridge row went away.
+  const stillLocal = !!queuedChangeFor(entry.pn);
+  clearItemChange(entry.pn);
+  delete entry.pendingChange;
+  const masterList = Number(entry.masterList) || masterListOf(entry);
+  if (entry.masterDesc) entry.desc = entry.masterDesc;
+  if (!entry.onSale && masterList) entry.price = masterList;
+  entry.masterList = masterList;
+  persistList();
+  edit = null;
+  paintCard();
+  editNote(stillLocal ? 'Change removed.' : 'Already sent. Skip it in Bridge Pull.');
+}
+$('cardEdit').addEventListener('click', () => openPriceEdit('list'));
+$('numCost').addEventListener('click', () => openPriceEdit('cost'));
+$('numMsrp').addEventListener('click', () => openPriceEdit('msrp'));
+$('editItemPrice').addEventListener('input', typedPriceEdit);
+$('editItemPrice').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); savePriceEdit(); } });
+$('editItemSave').addEventListener('click', savePriceEdit);
+$('editItemCancel').addEventListener('click', cancelPriceEdit);
+$('editItemRevert').addEventListener('click', revertItemEdit);
+// ── END PRICE EDIT ────────────────────────────────────────────────────────
+
 // ── RECENT SCANS ──────────────────────────────────────────────────────────
 // The last 50 things a scan or search landed on (unknown codes too), newest
 // first, kept on this phone only. Recorded where a scan lands, never in the
@@ -3661,6 +3904,7 @@ function reopenRecent(r) {
   if (!part) { toast('Not in the current catalog'); return; }
   showPricePart(part, r.serial);
   setCard(part, { serial: r.serial });
+  if (typeof setView === 'function') setView('item');
 }
 function renderRecent() {
   const cell = (cls, text) => { const n = document.createElement('div'); n.className = cls; n.textContent = text; return n; };
@@ -3681,9 +3925,10 @@ function renderRecent() {
   }));
 }
 // The item on the card, and what Add to list will carry (scanned code, serial).
-function setCard(part, meta = {}) {
+function setCard(part, meta = {}, entry = null) {
   card = { part, meta }; $('cardActs').hidden = false;
-  if (typeof renderStockRow === 'function') renderStockRow();   // the Recent test loads this section alone
+  if (entry) card.entry = entry;                              // a list row: Change corrects that row
+  if (typeof cardShown === 'function') cardShown();           // the Recent test loads this section alone
 }
 // Where a recognised item lands: on the card, or straight onto the list when
 // "Add every scan" is on or the scan fills a list row waiting for this unit's serial.
@@ -3693,6 +3938,9 @@ function landScan(part, meta = {}) {
     && normalizePN(e.pn) === normalizePN(part.pn));
   if (autoAdd || fillsWaiting) addToList(part, meta); else showPricePart(part, meta.serial);
   setCard(part, meta);
+  // A scan that only shows the item brings the item page up; with "Add every scan"
+  // the Lists page stays where it is so the list can be watched while picking.
+  if (!autoAdd && typeof setView === 'function') setView('item');
 }
 function setPane(pane) {
   document.body.dataset.pane = pane;
@@ -3704,6 +3952,8 @@ function renderPaneTabs() {
   const labels = labelRun.reduce((total, row) => total + row.qty, 0);
   $('paneList').textContent = list.length ? `List (${list.length})` : 'List';
   $('paneLabels').textContent = labels ? `Labels (${labels})` : 'Labels';
+  $('listsCount').textContent = String(list.length);
+  $('listsCount').className = 'pill' + (list.length ? '' : ' zero');
 }
 function showPricePart(part, serial = '') {
   const value = pricing(part);
@@ -3935,19 +4185,13 @@ $('cardAdd').addEventListener('click', () => {
   if (!card) return;
   const kept = card;
   addToList(kept.part, kept.meta);
-  card = kept; $('cardActs').hidden = false; renderStockRow();      // addToList repaints the card
+  card = kept; cardExtras();                                          // addToList repaints the card
   setPane('list'); toast('Added to list');
 });
 $('cardLabel').addEventListener('click', () => {
   if (!card) return;
   addLabelPart(card.part);
   toast($('labelStatus').textContent);
-});
-$('cardEdit').addEventListener('click', () => {
-  if (!card) return;
-  const kept = card;
-  kept.entry = kept.entry || { ...entryFromPart(kept.part), detached: true };
-  openItemEdit(kept.entry);
 });
 $('serialChoose').addEventListener('click', () => openSearch({ title: 'Choose the model to match serials' }));
 $('serialSave').addEventListener('click', saveSerialMatches);
@@ -4079,10 +4323,9 @@ async function sendList() {
 function openSheet(id) { $(id).classList.add('open'); }
 function closeSheet(id) { $(id).classList.remove('open'); }
 function reloadApp() { location.reload(); }
-for (const id of ['searchSheet', 'newItemSheet', 'editItemSheet', 'backlogSheet', 'setSheet', 'stockSheet']) {
+for (const id of ['searchSheet', 'newItemSheet', 'backlogSheet', 'setSheet', 'stockSheet']) {
   $(id).addEventListener('click', ev => {
     if (ev.target.id !== id) return;
-    if (id === 'editItemSheet') editTarget = null;
     if (id === 'stockSheet') stockSheet = null;
     if (id === 'newItemSheet') { backlogTarget = null; $('newItemBack').hidden = false; }
     closeSheet(id);
@@ -4118,19 +4361,27 @@ $('newItemBack').addEventListener('click', () => {
   if (entry) openSearch({ bind: entry });
 });
 $('newItemSave').addEventListener('click', saveNewItemDetails);
-$('editItemClose').addEventListener('click', () => { editTarget = null; closeSheet('editItemSheet'); });
-$('editItemSave').addEventListener('click', saveItemEdit);
-$('editItemRevert').addEventListener('click', revertItemEdit);
 $('setClose').addEventListener('click', () => closeSheet('setSheet'));
 $('searchBtn').addEventListener('click', () => openSearch({}));
 $('setBtn').addEventListener('click', () => { renderAuth(); renderPending(); openSheet('setSheet'); });
 $('reloadBtn').addEventListener('click', () => reloadApp());
+$('moreSerials').addEventListener('click', () => enterScannerMode(scannerMode === 'serial' ? 'scan' : 'serial'));
+// The bottom bar. Scan and Lists switch what sits under the camera; Search and More are sheets.
+function setView(view) {
+  document.body.dataset.view = view;
+  $('againBtn').setAttribute('aria-current', String(view === 'item'));
+  $('listsBtn').setAttribute('aria-current', String(view === 'lists'));
+}
+$('listsBtn').addEventListener('click', () => setView('lists'));
 
 $('startBtn').addEventListener('click', startCamera);
 $('camStop').addEventListener('click', stopCamera);
 // The big button is the thumb target; the small Stop on the preview is for
 // when the camera is the only thing on screen.
-$('againBtn').addEventListener('click', () => { scanActive ? stopCamera() : startCamera(); });
+$('againBtn').addEventListener('click', () => {
+  if (scannerMode === 'scan' && document.body.dataset.view !== 'item') { setView('item'); if (!scanActive) startCamera(); return; }
+  scanActive ? stopCamera() : startCamera();
+});
 $('sendBtn').addEventListener('click', sendList);
 $('clearBtn').addEventListener('click', () => {
   if (!list.length) return;
@@ -4164,7 +4415,8 @@ function bindSwitch(el, key, def, onChange) {
   el.addEventListener('click', () => { on = !on; save(key, on); apply(); });
   apply();
 }
-bindSwitch($('costSw'), K_COST, false, on => document.body.classList.toggle('show-cost', on));
+// On the MPE Mobile copy (the owner's paired phones) Cost and Margin show unless turned off.
+bindSwitch($('costSw'), K_COST, onMobileOrigin(), on => { document.body.classList.toggle('show-cost', on); if (edit) renderPriceEdit(); });
 bindSwitch($('themeSw'), K_THEME, false, on => document.documentElement.dataset.theme = on ? 'light' : 'dark');
 bindSwitch($('beepSw'), K_BEEP, true, () => {});
 bindSwitch($('autoAddSw'), K_AUTOADD, false, on => { autoAdd = on; });
