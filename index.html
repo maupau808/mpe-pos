@@ -1364,7 +1364,7 @@ function mpeLoadLib(kind) {
   <script src="ledger-tab.js"></script>
   <script src="email-draft.js"></script>
   <script src="email-window.js"></script>
-  <script src="ledger-data.js?v=2026.11.28.3"></script>
+  <script src="ledger-data.js?v=2026.12.01.1"></script>
   <script src="ledger-host.js"></script>
   <script src="document-renderer.js"></script>
   <script src="shop-settings.js"></script>
@@ -1378,7 +1378,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.11.28.3';
+const POS_RELEASE = '2026.12.01.1';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -6512,8 +6512,13 @@ function savePriceChanges(arr) {
 function priceChangeNumberOrBlank(value, allowZero = false) {
   if (value == null || String(value).trim() === '') return '';
   const number = Number(value);
-  return Number.isFinite(number) && (allowZero ? number >= 0 : number > 0) ? number : '';
+  // To the cent, like Master. A longer fraction (labor at $40 an hour = 0.6666...) reads back from the sheet
+  // rounded, never matched what was sent, and was appended again on every sync.
+  const cents = Math.round(number * 100) / 100;
+  return Number.isFinite(number) && (allowZero ? cents >= 0 : cents > 0) ? cents : '';
 }
+// Labor and freight are never reviewed in Bridge Pull, so they are never queued or sent.
+const PRICE_CHANGE_NEVER = new Set(['LABOR', 'FREIGHTCHARGES']);
 function priceChangeSheetRow(change) {
   return [
     sheetText(change.pn),
@@ -6528,7 +6533,7 @@ function priceChangeCell(value, index) {
   let text = String(value ?? '').trim();
   if (index === 0 && text.startsWith("'")) text = text.slice(1);
   if ((index === 1 || index === 5) && text !== '' && Number.isFinite(Number(text))) {
-    return String(Number(text));
+    return String(Math.round(Number(text) * 100) / 100);
   }
   return text;
 }
@@ -6548,7 +6553,7 @@ function priceChangeProposalKey(value) {
 function priceChangeIsMeaningful(value) {
   const row = Array.isArray(value) ? value : priceChangeSheetRow(value);
   const pn = priceChangeCell(row[0], 0);
-  if (!pn) return false;
+  if (!pn || PRICE_CHANGE_NEVER.has(pn.toUpperCase())) return false;
   const list = priceChangeCell(row[1], 1);
   const desc = priceChangeCell(row[2], 2).replace(/\s+/g, ' ');
   const cost = priceChangeCell(row[5], 5);
