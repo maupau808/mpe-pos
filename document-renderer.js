@@ -372,7 +372,6 @@ function renderOfficialHtml(template, facts, extras, settings, copy) {
   const poLine = kind === 'invoice' && firstOf(extra.po, /[,;\n]/) ? `<div class="bill-name">PO # ${escape(firstOf(extra.po, /[,;\n]/))}</div>` : '';
   const box = [];
   if (kind === 'invoice') {
-    box.push(['Invoice #', number]);
     if (issued.due_date) {
       const [mm, dd, yy] = numericDate(issued.due_date);
       box.push(['Due date', `${mm}/${dd}/${yy}`]);
@@ -380,10 +379,9 @@ function renderOfficialHtml(template, facts, extras, settings, copy) {
     box.push(['Terms', terms]);
   } else if (kind === 'quote') {
     const [mm, dd, yy] = numericDate(extra.valid_until || plusDays(day, cfg.quote_valid_days));
-    box.push(['Quote #', number]);
     if (extra.valid_until === undefined) box.push(['Valid for', `${cfg.quote_valid_days} days`]);
     box.push(['Expires', `${mm}/${dd}/${yy}`]);
-  } else box.push(['Receipt #', number]);
+  }
   const address = [cfg.address_1, cfg.address_2].filter(Boolean).map(escape).join(piece('sep.dot'));
   const contactHtml = escape(contact).split(' · ').join(piece('sep.dot'));
   const infoBlocks = (billLines.length ? fill('counter.bill', { name: escape(billLines[0]), rest: lines(billLines.slice(1)) }) : '')
@@ -393,7 +391,7 @@ function renderOfficialHtml(template, facts, extras, settings, copy) {
     ...page,
     contact: address + (address && contact ? piece('sep.br') : '') + contactHtml,
     logo: piece('logo'), date: escape([longDate(day), issued.document_time].filter(Boolean).join(' · ')),
-    numbered: kind === 'receipt' ? fill('counter.no', { number: escape(number) }) : '',
+    numbered: fill('counter.no', { number: escape(number) }),
     info: kind === 'receipt' ? '' : fill('counter.info', { content: infoBlocks }),
     ea: multi ? piece('counter.ea') : '',
     note: facts.message ? fill('counter.note', { text: escape(facts.message) }) : '',
