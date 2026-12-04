@@ -51,7 +51,10 @@ data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABJIAAAH0CAYAAABmeAf/AAA9KElEQVR42u
     .bill-name{font-weight:700}
     .boxrow{display:contents}.boxrow span{text-align:right}
     .boxrow b{font-size:10px;letter-spacing:.06em;text-transform:uppercase}
-    tr.nt td{text-align:center;font-style:italic;font-size:13px;padding:8px 4px}
+    tr.nt td{font-style:italic;font-size:12px;color:#333;padding:0 4px 7px}
+    tr.nt td+td{padding-left:20px;position:relative}
+    tr.nt td+td::before{content:"";position:absolute;left:6px;top:1px;width:8px;height:7px;border-left:1px solid #333;border-bottom:1px solid #333}
+    tr:has(+tr.nt) td{border-bottom:0}
     table{width:100%;table-layout:fixed;border-collapse:collapse;border-bottom:1px solid #2d5635}
     th{background:#e4ece5;color:#000;border-bottom:1px solid #2d5635;font-size:10px;font-weight:700;padding:5px 4px;text-align:left;text-transform:uppercase;letter-spacing:.05em;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     td{border-bottom:1px solid #ddd;padding:3px 4px;font-size:12px;vertical-align:middle;overflow-wrap:anywhere}
@@ -298,7 +301,7 @@ Ea.
 </template>
 
 <template data-name="counter.row.note">
-<tr class="nt"><td colspan="5">{{text}}</td></tr>
+<tr class="nt"><td></td><td colspan="4">{{text}}</td></tr>
 </template>
 
 <template data-name="counter.part.make">
