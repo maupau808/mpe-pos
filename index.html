@@ -862,7 +862,7 @@ body.sales-view .search-table td:nth-child(6) { display: none !important; }
  body.embedded-edit #counterView .cv-article.cv-added{background:#eef6f0}body.embedded-edit #counterView .cv-article.cv-mismatch{box-shadow:inset 3px 0 0 #b26a00;background:#fff8ec}body.embedded-edit tr.edit-mismatch>td{background:#fff8ec}body.embedded-edit #counterView #cvEntry{border-color:#9cc3a8}body.embedded-edit tr.drop-before>td{box-shadow:inset 0 3px 0 #24683a}body.embedded-edit tr.drop-after>td{box-shadow:inset 0 -3px 0 #24683a}
 }
 @media screen{#counterView #adminFullScreen[aria-pressed="true"],#counterView #adminFrontLock[aria-pressed="true"]{background:#dce8dc;border-color:#8ca28b;font-weight:600!important}body.dark #counterView #adminFullScreen[aria-pressed="true"],body.dark #counterView #adminFrontLock[aria-pressed="true"]{background:#3e5942;color:#eff5ec;border-color:#779379}#counterView .cv-tabs.cv-fixed-tabs{max-width:none;overflow:visible;flex-shrink:0}}
-#counterView .cv-preview{display:block;width:100%;max-width:860px;height:100%;min-height:420px;margin:0 auto;border:1px solid #d5ddd3;border-radius:6px;background:#fff}#counterView.cv-previewing .cv-work>:not(.cv-preview){display:none!important}body.embedded-edit #counterView.cv-previewing .cv-work>.cv-workbar{display:flex!important;border-bottom:0}body.embedded-edit #counterView.cv-previewing .cv-workbar>:not(#cvPreviewBtn){visibility:hidden}body.embedded-edit #counterView .cv-preview{height:calc(100% - 40px)}body.embedded-edit #counterView #cvPreviewBtn{display:flex;align-items:center;justify-content:center;width:34px;height:32px;padding:7px;flex-shrink:0}body.embedded-edit #counterView #cvPreviewBtn svg{width:18px;height:18px}#counterView.cv-previewing .cv-work{background:#eef1ed}#counterView #cvPreviewBtn[aria-pressed="true"]{background:#e8f2eb;border-color:#9cc3a8;color:#24683a}body.dark #counterView #cvPreviewBtn[aria-pressed="true"]{background:#26402e;border-color:#48544a;color:#bfe0c9}
+#counterView .cv-preview{display:block;width:100%;max-width:860px;height:100%;min-height:420px;margin:0 auto;border:1px solid #d5ddd3;border-radius:6px;background:#fff}#counterView.cv-previewing .cv-work>:not(.cv-preview){display:none!important}body.embedded-edit #counterView.cv-previewing .cv-work>.cv-workbar{display:flex!important;border-bottom:0}body.embedded-edit #counterView.cv-previewing .cv-workbar>:not(#cvPreviewBtn){visibility:hidden}body.embedded-edit #counterView .cv-preview{height:calc(100% - 40px)}body.embedded-edit #counterView #cvPreviewBtn{display:flex;align-items:center;justify-content:center;width:34px;height:32px;padding:7px;flex-shrink:0}body.embedded-edit #counterView #cvPreviewBtn svg{width:18px;height:18px}body.embedded-edit #counterView .cv-workbar{position:sticky;top:-8px;z-index:3;background:#fff;margin:-8px -10px 0;padding:8px 18px 0 14px;min-height:48px;box-sizing:border-box}body.embedded-edit #counterView.cv-previewing .cv-workbar{background:#eef1ed}body.dark.embedded-edit #counterView .cv-workbar{background:#1d241f}#counterView.cv-previewing .cv-work{background:#eef1ed}#counterView #cvPreviewBtn[aria-pressed="true"]{background:#e8f2eb;border-color:#9cc3a8;color:#24683a}body.dark #counterView #cvPreviewBtn[aria-pressed="true"]{background:#26402e;border-color:#48544a;color:#bfe0c9}
 @media print{#counterView,.cv-results{display:none!important}tr[data-order-discount] td,tr[data-order-discount] input,tr.cv-order-print td,tr.cv-order-print input{font-weight:800!important;color:#000!important}}
 
 
@@ -1364,7 +1364,7 @@ function mpeLoadLib(kind) {
   <script src="ledger-tab.js"></script>
   <script src="email-draft.js"></script>
   <script src="email-window.js"></script>
-  <script src="ledger-data.js?v=2026.12.01.3"></script>
+  <script src="ledger-data.js?v=2026.12.03.1"></script>
   <script src="ledger-host.js"></script>
   <script src="document-renderer.js"></script>
   <script src="shop-settings.js"></script>
@@ -1378,7 +1378,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.01.3';
+const POS_RELEASE = '2026.12.03.1';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -12025,6 +12025,15 @@ async function runEditCommand(command) {   // History's Save / Cancel for the op
     return null;   // the load answers with the one cancelled result
   }
   if (!e || e.done || command.sessionId !== e.req.sessionId) return null;
+  if (command.cmd === 'draft') {   // History's panel is being typed in (report 78e62606): show it in the boxes and in an open preview; never saves, posts or opens anything
+    const draft = e.saving ? null : editCommandCustomer(command.customer);
+    if (!draft) return null;
+    const boxes = Object.entries(EDIT_PATCH_FIELDS).map(([key, id]) => [key, document.getElementById(id)]).filter(([, el]) => el);
+    if (!e.draftBase) e.draftBase = Object.fromEntries(boxes.map(([key, el]) => [key, el.value]));
+    for (const [key, el] of boxes) el.value = key in draft ? draft[key] : e.draftBase[key];   // a key History no longer lists goes back to what was loaded
+    window.mpeRefreshPreview?.();   // only when the preview is showing
+    return null;
+  }
   if (command.cmd === 'cancel') {
     if (e.saving) return null;
     return finishEmbeddedEdit({ ...e.base, ok: true, cancelled: true, unchanged: true });
@@ -13028,7 +13037,7 @@ async function showPreview(quiet){
  if(list[0]===previewHtml&&previewOpen)return;previewHtml=list[0];const f=q('#cvPreview');f.srcdoc=previewHtml;f.hidden=false;previewOpen=true;root.classList.add('cv-previewing');q('#cvPreviewBtn').setAttribute('aria-pressed','true');
  f.onload=()=>{try{f.contentWindow.addEventListener('keydown',e=>{if(e.key==='Escape')closePreview();});}catch(_e){}};
 }
-q('#cvPreviewBtn').onclick=()=>{if(previewOpen)closePreview();else showPreview();};
+q('#cvPreviewBtn').onclick=()=>{if(previewOpen)closePreview();else showPreview();};window.mpeRefreshPreview=()=>{if(previewOpen)void showPreview(true);};
 q('#cvPreviewBtn').addEventListener('pointerenter',()=>{try{docTools()?.readTemplate().catch(()=>{});}catch(_e){}},{once:true});   // the app does not prefetch the template: warm it when the pointer reaches the button, so the click itself waits on nothing
 {const setType=window.setDocType;window.setDocType=function(){const r=setType.apply(this,arguments);schedule();return r;};}   // a type change refreshes or hides the preview
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&previewOpen){e.preventDefault();closePreview();}});

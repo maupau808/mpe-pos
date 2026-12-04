@@ -251,6 +251,7 @@
       command(c) { if (!done && frame.contentWindow) frame.contentWindow.postMessage({ type: 'edit-command', command: c }, origin); }, // the whole command, customer included
       saveCustomer: true,
       customerRef: true,   // the frame gets the whole command, so the save's customer may carry customerRef
+      draftCustomer: true, // the frame's register shows the customer typed in History's panel (a draft is never saved)
       // A scan History caught in its own text box (a customer field): the frame's register adds it to the lines.
       scan(code) { if (!done && frame.contentWindow) frame.contentWindow.postMessage({ type: 'edit-scan', value: s(code).slice(0, 512) }, origin); },
     };
@@ -286,7 +287,7 @@
           const result = Promise.resolve().then(() => d.editEmbed(request));
           result.then(() => off.forEach(u => typeof u === 'function' && u()), () => off.forEach(u => typeof u === 'function' && u()));
           // App 0.3.67+: the save command carries the customer typed in History's panel. 0.3.66 drops it, so History saves it after.
-          return { result, rect: m => d.editRect(m), command: m => d.editCommand(m), saveCustomer: !!d.editCapabilities.saveCustomer, customerRef: !!d.editCapabilities.customerRef };
+          return { result, rect: m => d.editRect(m), command: m => d.editCommand(m), saveCustomer: !!d.editCapabilities.saveCustomer, customerRef: !!d.editCapabilities.customerRef, draftCustomer: !!d.editCapabilities.draftCustomer };
         } : undefined,
         pdfRefresh: !!(d.editCapabilities && d.editCapabilities.pdfSave),
         scan: typeof d.scan === 'function' ? value => d.scan(value) : undefined, // app 0.3.49+
@@ -567,7 +568,7 @@
         if (!fingerprint) return { sessionId, rect() {}, command() {}, result: Promise.resolve({ ...base, code: 'open_sale_screen', message: 'This one has to be changed on the sale screen. Nothing was changed.' }) };
         const request = { v: 1, kind: 'edit', mode: 'embedded', sessionId, txn: { ...toHistory({ ...record, storeCredit: extra && extra.storeCredit }), cardFee: !!(extra && extra.cardFee) }, loaded: { fingerprint } };
         const one = env.embedEdit(request, handlers || {});
-        return { sessionId, rect: one.rect, command: one.command, saveCustomer: !!one.saveCustomer, customerRef: !!one.customerRef, scan: one.scan,
+        return { sessionId, rect: one.rect, command: one.command, saveCustomer: !!one.saveCustomer, customerRef: !!one.customerRef, draftCustomer: !!one.draftCustomer, scan: one.scan,
           result: Promise.resolve(one.result).then(out => (out && typeof out === 'object' ? out : closed), () => closed) };
       } : undefined,
       // Transactions saved on THIS computer and not yet on the sheet (History reads the sheet, so it must say so). A set of txnIds.

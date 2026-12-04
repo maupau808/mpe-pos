@@ -792,6 +792,10 @@
     f.custChanged = () => customerChange(r, f.cust.typed) !== 'none';
     f.changed = () => !!(f.state && f.state.dirty) || f.custChanged();
     f.canSave = () => { const st = f.state; return !!(st && st.ready && st.canSave && !st.saving && !f.asked && !f.done && f.changed()); };
+    f.draft = () => { // what is typed in the panel, shown live in the edit page's preview; only the keys that differ from the saved record. Never a save.
+      if (f.done || !one.draftCustomer) return;
+      one.command(msg({ cmd: 'draft', customer: customerPatch(r, f.cust.typed) }));
+    };
     f.scan = one.scan; // website only: a scan typed in History's panel goes to the sale lines
     const msg = extra => ({ v: 1, sessionId: f.sessionId, ...extra });
     f.rect = b => one.rect(b ? msg({ seq: ++f.rectSeq, rect: { x: b.x, y: b.y, width: b.width, height: b.height } }) : msg({ seq: ++f.rectSeq, hidden: true }));
@@ -2161,11 +2165,13 @@
       if (e.key === 'Enter') { e.preventDefault(); const r = byId(ui.sel); if (r) dueSave(r, false); }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dueCancel(); }
     });
+    let draftTimer = 0;   // the edit page's preview follows the panel's boxes (short pause after typing)
+    const queueDraft = () => { clearTimeout(draftTimer); draftTimer = setTimeout(() => { const f = st.edit; if (f) f.draft(); }, 150); };
     rail.addEventListener('input', e => {
       const k = e.target.dataset && e.target.dataset.cf, f = st.edit; if (!k || !f || editBusy(f)) return;
       custTyped(f.cust, k, e.target.value);
       f.cust.sug = SUGGEST_KEYS.includes(k) ? { k, list: custSuggest(customers().list, k, e.target.value), at: -1 } : null;
-      drawSug(k); syncCustEdit(); drawEdit();
+      drawSug(k); syncCustEdit(); drawEdit(); queueDraft();
     });
     // The suggestion list under the box being typed in: mouse (mousedown keeps the caret) or Up/Down/Enter picks, Escape closes.
     function drawSug(k) {
@@ -2181,7 +2187,7 @@
       const f = st.edit, g = f && f.cust.sug, c = g && g.list[i]; if (!c) return;
       const k = g.k;
       custPick(f.cust, c);
-      drawEditRail(); syncCustEdit(); drawEdit();
+      drawEditRail(); syncCustEdit(); drawEdit(); queueDraft();
       const el = $(CUST_IDS[k]); if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (_) {} }
     }
     rail.addEventListener('mousedown', e => { const o = st.edit && e.target.closest && e.target.closest('.sug [data-pick]'); if (o) { e.preventDefault(); pickSug(Number(o.dataset.pick)); } });

@@ -507,6 +507,12 @@ test('app editEmbed: one embedded envelope with the RAW record (no deposit note)
   const src = fs.readFileSync(path.join(__dirname, 'ledger-host.js'), 'utf8') + fs.readFileSync(path.join(__dirname, 'ledger.js'), 'utf8');
   assert.deepEqual(src.match(/(sheetsAppend|sheetsUpdate|append)\(\s*['`]Transactions[^'`]*/g), ['sheetsUpdate(`Transactions!O${at + 1}'], 'the only Transactions write is Change type\'s one checked cell');
 });
+test('report 78e62606: the draft flag follows the app capability (an old app never gets a draft) and the website always takes it', async () => {
+  const mk = caps => { const e = deskEmbed({ editCapabilities: { silentEdit: 1, embedEdit: 1, ...caps } }); return K.createHost(K.environment({ mpeDesktop: e.d, navigator: {} }), {}).editEmbed(EMBED_RECORD, {}, {}); };
+  assert.equal(mk({}).draftCustomer, false);
+  assert.equal(mk({ draftCustomer: 1 }).draftCustomer, true);
+  assert.match(fs.readFileSync(path.join(__dirname, 'ledger-host.js'), 'utf8'), /draftCustomer: true, \/\/ the frame/, 'the website frame takes drafts');
+});
 test('app editEmbed: missing without the capability or a method; no fingerprint answers open_sale_screen without opening anything; a broken answer is "closed"', async () => {
   assert.equal(K.createHost(K.environment({ mpeDesktop: deskEmbed({ editCapabilities: { silentEdit: 1 } }).d, navigator: {} }), {}).editEmbed, undefined);
   assert.equal(K.createHost(K.environment({ mpeDesktop: deskEmbed({ editRect: undefined }).d, navigator: {} }), {}).editEmbed, undefined);
