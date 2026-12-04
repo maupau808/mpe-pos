@@ -45,6 +45,19 @@ function _buildEmailMime(to, subject, bodyText, filename, pdfB64, bodyHtml = '',
   ].join('\r\n');
 }
 
+// The From header for a send-as address: "Display Name" <address>. The shop address always keeps "Maui Power Equipment";
+// a non-ASCII name goes out as an encoded word.
+function _fromHeader(email, name) {
+  email = String(email || '').trim().replace(/[\r\n<>"]/g, '');
+  name = /^info@mauipowerequipment\.com$/i.test(email) ? 'Maui Power Equipment' : String(name || '').replace(/[\r\n<>"\\]/g, ' ').trim();
+  if (!name) return email;
+  return (/^[\x20-\x7e]+$/.test(name) ? '"' + name + '"' : '=?UTF-8?B?' + _bytesToB64(new TextEncoder().encode(name)) + '?=') + ' <' + email + '>';
+}
+// The account's own send-as addresses the From picker may offer (Trevor, 2026-12-04): the primary one or an accepted one.
+function _sendAsList(sendAs) {
+  return (sendAs || []).filter(a => a.sendAsEmail && (a.isPrimary || a.verificationStatus === 'accepted'))
+    .map(a => ({ email: a.sendAsEmail, name: a.displayName || '', signature: a.signature || '' }));
+}
 async function _emailIdentity(token) {
   if (desktopGoogleAvailable()) {
     if (typeof window.mpeDesktop.google.gmailIdentity !== 'function') {
@@ -52,7 +65,7 @@ async function _emailIdentity(token) {
     }
     return window.mpeDesktop.google.gmailIdentity();
   }
-  const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs?fields=sendAs(sendAsEmail,isDefault,isPrimary,signature)', {
+  const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs?fields=sendAs(sendAsEmail,displayName,isDefault,isPrimary,verificationStatus,signature)', {
     headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(15000),
   });
   if (response.status === 401 || response.status === 403) {
@@ -65,7 +78,7 @@ async function _emailIdentity(token) {
   const aliases = data.sendAs || [];
   const sender = aliases.find(alias => alias.isDefault) || aliases.find(alias => alias.isPrimary);
   if (!sender?.sendAsEmail) throw new Error('Gmail did not return your default From address.');
-  return { email: sender.sendAsEmail, accountEmail: aliases.find(alias => alias.isPrimary)?.sendAsEmail || sender.sendAsEmail, signature: sender.signature || '' };
+  return { email: sender.sendAsEmail, accountEmail: aliases.find(alias => alias.isPrimary)?.sendAsEmail || sender.sendAsEmail, signature: sender.signature || '', aliases: _sendAsList(aliases) };
 }
 
 function buildEmailBody(order, title, number, dateStr, signature = '') {

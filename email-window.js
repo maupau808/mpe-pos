@@ -6,16 +6,20 @@
  *   payLink (History only, optional): { url, canAdd, add: async () => ({ url } | { error }), startMessage: url => message }. url set: shows the
  *     link + Copy. No url and canAdd: an "Add pay link" button above the attachment line; add() creates the link, then the message gets it
  *     (untouched message = startMessage(url); edited = the pay lines appended, worded by startMessage so email-draft.js stays the one source).
- *   fields: { to, cc, bcc, subject, message, text, html }   resolves { sent: true, to } or null when closed.
+ *   aliases (optional): [{ email, name, signature }], the account's send-as addresses from Gmail; more than one shows a From picker (last pick kept per computer).
+ *   fields: { from (the From header), to, cc, bcc, subject, message, text, html }   resolves { sent: true, to } or null when closed.
  * Needs email-draft.js (buildTypedEmail, parseEmailList). Test: node POS/test_email_window.cjs */
 (function (root) {
   'use strict';
   const PREFIX = 'mpeEmailDraftV1:';
+  const FROM_KEY = 'mpeEmailFromV1';   // the last From picked on this computer
   // Failsafe (Trevor, 2026-11-04): Send works only when the signed-in Google account AND the From address are the shop's.
   const SHOP = 'info@mauipowerequipment.com';
+  // Widened (Trevor, 2026-12-04): the From may also be one of that account's own send-as addresses (o.aliases, from Gmail).
   const wrongAccount = o => {
-    const bad = [o.accountEmail, o.from].map(v => String(v || '').trim().toLowerCase()).find(v => v !== SHOP);
-    return bad === undefined ? '' : `Send only works from ${SHOP}. This computer is signed in as ${bad || 'an unknown account'}. Sign in to Google with ${SHOP}, then press Email again.`;
+    const own = new Set([SHOP, ...(o.aliases || []).map(a => String(a.email || '').trim().toLowerCase())]);
+    const bad = [[o.accountEmail, new Set([SHOP])], [o.from, own]].map(([v, ok]) => [String(v || '').trim().toLowerCase(), ok]).find(([v, ok]) => !ok.has(v));
+    return bad === undefined ? '' : `Send only works from ${SHOP}. This computer is signed in as ${bad[0] || 'an unknown account'}. Sign in to Google with ${SHOP}, then press Email again.`;
   };
   const CSS = `
 .mew,dialog.mew{width:min(1180px,calc(100% - 24px));max-width:none;height:calc(100% - 24px);max-height:none;margin:auto;padding:0;border:1px solid #c9d2c7;border-radius:8px;
@@ -27,6 +31,7 @@
 .mew .l{display:flex;flex-direction:column;gap:10px;padding:18px;border-right:1px solid #e6ebe4;overflow:auto}
 .mew h2{font-size:17px;margin:0}
 .mew .from{font-size:12.5px;color:#5f6b61}
+.mew .from select{font:inherit;color:#202c24;border:1px solid #d5ddd3;border-radius:5px;background:#fff;padding:2px 4px;max-width:100%}
 .mew label{display:block;font-size:13px;font-weight:600;color:#4f5d52}
 .mew input,.mew textarea{display:block;width:100%;margin-top:3px;padding:7px 9px;border:1px solid #d5ddd3;border-radius:5px;background:#fff;font:inherit;color:inherit}
 .mew textarea{flex:1;min-height:180px;resize:none}
@@ -81,7 +86,12 @@
   }
 
   function open(opts) {
+    const aliases = opts.aliases || [], pick = aliases.length > 1;
+    const aliasOf = email => aliases.find(a => String(a.email).toLowerCase() === String(email || '').toLowerCase());
+    let remembered = ''; try { remembered = store().getItem(FROM_KEY) || ''; } catch (_) { /* blocked storage */ }
+    let cur = (pick && aliasOf(remembered) || aliasOf(opts.from) || { email: opts.from }).email;   // the From in use; first time = Gmail's default
     opts = { ...opts, cannotSend: wrongAccount(opts) || opts.cannotSend || '' };
+    const sigOf = email => aliasOf(email) ? aliasOf(email).signature : opts.signature;
     const doc = root.document;
     if (!doc.getElementById('mewStyle')) { const st = doc.createElement('style'); st.id = 'mewStyle'; st.textContent = CSS; doc.head.append(st); }
     const d = doc.createElement('dialog');
@@ -89,14 +99,14 @@
     d.setAttribute('aria-label', opts.heading || 'Email');
     d.innerHTML = `
       <div class="l">
-        <div><h2>${esc(opts.heading || 'Email')}</h2>${opts.from ? `<div class="from">From ${esc(opts.from)}</div>` : ''}</div>
+        <div><h2>${esc(opts.heading || 'Email')}</h2>${pick ? `<div class="from"><label>From <select name="from">${aliases.map(a => `<option value="${esc(a.email)}">${esc(a.name ? a.name + ' · ' + a.email : a.email)}</option>`).join('')}</select></label></div>` : opts.from ? `<div class="from">From ${esc(opts.from)}</div>` : ''}</div>
         <div class="saved hint" hidden></div>
         <label>To<input name="to" autocomplete="off" spellcheck="false"></label>
         <button type="button" class="link" data-a="ccbcc">Add Cc or Bcc</button>
         <label data-cc hidden>Cc<input name="cc" autocomplete="off" spellcheck="false"></label>
         <label data-cc hidden>Bcc<input name="bcc" autocomplete="off" spellcheck="false"></label>
         <label>Subject<input name="subject" autocomplete="off"></label>
-        <div class="grow"><span class="lbl">Message</span><div class="msg"><textarea name="message" aria-label="Message"></textarea>${opts.signature ? '<div class="sig" contenteditable="true" data-sig aria-label="Signature" spellcheck="true"></div>' : ''}<div class="fill" data-fill></div></div></div>
+        <div class="grow"><span class="lbl">Message</span><div class="msg"><textarea name="message" aria-label="Message"></textarea>${opts.signature || pick ? '<div class="sig" contenteditable="true" data-sig aria-label="Signature" spellcheck="true"></div>' : ''}<div class="fill" data-fill></div></div></div>
         ${opts.cannotSend ? `<div class="err">${esc(opts.cannotSend)}</div>` : ''}
         <div class="err" role="alert"></div>
         <div class="btns"><button type="button" class="btn primary" data-a="send"${opts.cannotSend ? ' disabled' : ''}>Send</button><button type="button" class="btn" data-a="save">Save draft</button><span class="sp"></span><button type="button" class="btn" data-a="close">Close</button></div>
@@ -113,11 +123,14 @@
     const names = ['to', 'cc', 'bcc', 'subject', 'message'];
     // The Gmail signature sits in the same box under the message, formatting kept, and can be edited there (Trevor, 2026-11-07).
     const sigEl = $('[data-sig]');
-    const values = () => ({ ...Object.fromEntries(names.map(n => [n, field(n).value])), ...(sigEl ? { signature: sigEl.innerHTML } : {}) });
+    const fromSel = $('select[name="from"]');
+    const values = () => ({ ...Object.fromEntries(names.map(n => [n, field(n).value])), ...(sigEl ? { signature: sigEl.innerHTML } : {}), ...(pick ? { from: cur } : {}) });
     const start = { to: opts.to || '', cc: '', bcc: '', subject: opts.subject || '', message: opts.message || '',
-      ...(sigEl ? { signature: root.signatureBlockStart(opts.signature) } : {}) };
+      ...(sigEl ? { signature: root.signatureBlockStart(sigOf(cur)) } : {}), ...(pick ? { from: cur } : {}) };
     const saved = opts.key ? readSaved(opts.key) : null;
-    const fill = v => { names.forEach(n => { field(n).value = v[n] || ''; }); if (sigEl) sigEl.innerHTML = typeof v.signature === 'string' ? v.signature : start.signature; };
+    // A saved draft keeps its From (an older one has none: Gmail's default, whose signature it holds).
+    const setFrom = email => { cur = email; if (fromSel) fromSel.value = email; };
+    const fill = v => { names.forEach(n => { field(n).value = v[n] || ''; }); if (pick) { const a = aliasOf(v.from || opts.from); if (a) setFrom(a.email); } if (sigEl) sigEl.innerHTML = typeof v.signature === 'string' ? v.signature : start.signature; };
     const mailOf = v => root.buildTypedEmail(v.message, sigEl ? v.signature : '', { block: true });
     $('[data-fill]').addEventListener('mousedown', e => { e.preventDefault(); (sigEl || field('message')).focus(); });   // the empty space under it types at the end
     if (sigEl) {   // paste and drop come in as plain text, so only the signature's own formatting is ever in it
@@ -125,6 +138,12 @@
       sigEl.addEventListener('drop', e => e.preventDefault());
     }
     fill(saved || start);
+    if (fromSel) fromSel.addEventListener('change', () => {
+      setFrom(fromSel.value);
+      try { store().setItem(FROM_KEY, cur); } catch (_) { /* blocked storage */ }
+      if (sigEl) sigEl.innerHTML = root.signatureBlockStart(sigOf(cur));
+      err(''); preview();
+    });
     let clean = JSON.stringify(values()), busy = false;
     const showCc = on => { d.querySelectorAll('[data-cc]').forEach(el => { el.hidden = !on; }); $('[data-a="ccbcc"]').hidden = on; };
     showCc(!!(field('cc').value || field('bcc').value));
@@ -212,7 +231,8 @@
           const btn = $('[data-a="send"]'); btn.disabled = true; btn.textContent = 'Sending…';
           d.querySelectorAll('.btn').forEach(b => { b.disabled = true; });
           try {
-            await opts.send({ to: list('to'), cc: list('cc'), bcc: list('bcc'), subject: v.subject.trim(), message: v.message, text: mail.text, html: mail.html });
+            const a = aliasOf(cur);
+            await opts.send({ from: a ? root._fromHeader(a.email, a.name) : cur, to: list('to'), cc: list('cc'), bcc: list('bcc'), subject: v.subject.trim(), message: v.message, text: mail.text, html: mail.html });
             if (opts.key) dropSaved(opts.key);
             busy = false; finish({ sent: true, to: list('to') });
           } catch (x) {

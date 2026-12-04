@@ -535,14 +535,14 @@
           ledgerTotals: { subtotal: t.subtotal, tax: t.tax, card_fee: t.card_fee, total: t.total, discount_after_tax: t.discount_after_tax },
           items: (record.items || []).map(i => ({ pn: i.pn, desc: i.desc, qty: i.qty, ea: i.ea, sub: i.sub, sn: i.serials })) };
         const day = record.date ? new Date(record.date + 'T12:00:00').toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : '';
-        return { from: identity.email, accountEmail: identity.accountEmail || identity.email, signature: identity.signature || '', to: s(record.email), pages: [list[0]], attachment: number + '.pdf',
+        return { from: identity.email, accountEmail: identity.accountEmail || identity.email, signature: identity.signature || '', aliases: identity.aliases, to: s(record.email), pages: [list[0]], attachment: number + '.pdf',
           subject: `${title} ${number} - Maui Power Equipment`, message: w.buildEmailBody(order, title, number, day, '').text, canSend: !!env.sendMail };
       },
       // Send: only from the email window's Send button. Then one 'email_sent' mark (note = who it went to) for the timeline.
       async sendEmail(record, prep, f) {
         if (!env.sendMail) throw new Error('This app needs its update to send email.');
         const pdf = await pdfB64(prep.pages[0]);
-        const raw = w._b64UrlUtf8(w._buildEmailMime(f.to, f.subject, f.text, prep.attachment, pdf, f.html, prep.from, f.cc, f.bcc));
+        const raw = w._b64UrlUtf8(w._buildEmailMime(f.to, f.subject, f.text, prep.attachment, pdf, f.html, f.from || prep.from, f.cc, f.bcc));
         await guard(env.sendMail(raw));
         await quietMark('email_sent', record, [f.to, f.cc].filter(Boolean).join(', ').slice(0, 300));
       },

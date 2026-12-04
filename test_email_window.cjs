@@ -7,7 +7,7 @@ const ctx = { TextEncoder, btoa, window: {} };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, 'email-draft.js'), 'utf8'), ctx);
-Object.assign(ctx.window, { parseEmailList: ctx.parseEmailList, buildTypedEmail: ctx.buildTypedEmail });
+Object.assign(ctx.window, { parseEmailList: ctx.parseEmailList, buildTypedEmail: ctx.buildTypedEmail, _fromHeader: ctx._fromHeader });
 vm.runInContext(fs.readFileSync(path.join(__dirname, 'email-window.js'), 'utf8'), ctx);
 const W = ctx.window.MPEEmailWindow;
 const ok = { to: 'kai@example.test', cc: '', bcc: '', subject: 'Invoice L21001', message: 'Aloha' };
@@ -29,6 +29,19 @@ assert.equal(W.wrongAccount({ from: shop, accountEmail: 'INFO@mauipowerequipment
 assert.match(W.wrongAccount({ from: shop, accountEmail: 'trevor.kudo@example.test' }), /signed in as trevor\.kudo@example\.test/);
 assert.match(W.wrongAccount({ from: 'sales@mauipowerequipment.com', accountEmail: shop }), /sales@/);
 assert.match(W.wrongAccount({ from: shop }), /unknown account/);
+// From picker (Trevor, 2026-12-04): a send-as address Gmail returned is allowed; anything else, or a wrong account, stays blocked.
+const own = [{ email: shop }, { email: 'Trevor@mauipowerequipment.com' }];
+assert.equal(W.wrongAccount({ from: 'trevor@mauipowerequipment.com', accountEmail: shop, aliases: own }), '');
+assert.match(W.wrongAccount({ from: 'ryan@mauipowerequipment.com', accountEmail: shop, aliases: own }), /ryan@/);
+assert.match(W.wrongAccount({ from: 'trevor@mauipowerequipment.com', accountEmail: 'trevor@mauipowerequipment.com', aliases: own }), /signed in as trevor@/);
+assert.match(W.wrongAccount({ from: 'trevor@mauipowerequipment.com', accountEmail: shop }), /trevor@/);   // no list (older app): info@ only
+assert.equal(ctx._fromHeader(shop, 'x'), '"Maui Power Equipment" <info@mauipowerequipment.com>');
+assert.equal(ctx._fromHeader('trevor@mauipowerequipment.com', 'Trevor Kudo'), '"Trevor Kudo" <trevor@mauipowerequipment.com>');
+assert.equal(ctx._fromHeader('a@x.co', 'Kū\r\nBcc: z@y.co'), ctx._fromHeader('a@x.co', 'Kū  Bcc: z@y.co'));
+assert.match(ctx._fromHeader('a@x.co', 'Kū'), /^=\?UTF-8\?B\?[A-Za-z0-9+\/=]+\?= <a@x\.co>$/);
+assert.match(ctx._buildEmailMime('k@x.co', 'S', 't', 'a.pdf', 'QUJD', '', ctx._fromHeader('ryan@mauipowerequipment.com', 'Ryan Shibano')), /\r\nFrom: "Ryan Shibano" <ryan@mauipowerequipment\.com>\r\n/);
+assert.deepEqual(JSON.parse(JSON.stringify(ctx._sendAsList([{ sendAsEmail: 'a@x', isPrimary: true, displayName: 'A', signature: 's' }, { sendAsEmail: 'b@x', verificationStatus: 'accepted' }, { sendAsEmail: 'c@x', verificationStatus: 'pending' }]))),
+  [{ email: 'a@x', name: 'A', signature: 's' }, { email: 'b@x', name: '', signature: '' }]);
 console.log('PASS: shop-account failsafe; email window checks, typed message, Cc/Bcc headers');
 
 // Pay link button: needs a real DOM, so the cases run in a hidden Electron page (no window shown, no dock icon).
@@ -106,6 +119,46 @@ if (process.versions.electron) {
     d.querySelector('[data-a="send"]').click(); await ps2;
     ok('signature: sent html has the edits, the bold, the link and one "-- " line', sent && /Trevor/.test(sent.html) && /<b>Shop Name<\\/b>/.test(sent.html) && (sent.html.match(/-- /g) || []).length === 1);
     ok('signature: sent text has the typed name', sent && /Shop Name[\\s\\S]*Trevor/.test(sent.text));
+    // From picker (Trevor, 2026-12-04): one address = no picker; several = picker, signature swaps, the pick is remembered and sent.
+    const AL = [{ email: 'info@mauipowerequipment.com', name: 'Maui Power Equipment', signature: '<b>Shop sig</b>' },
+      { email: 'trevor@mauipowerequipment.com', name: 'Trevor Kudo', signature: '<i>Trevor sig</i>' },
+      { email: 'ryan@mauipowerequipment.com', name: 'Ryan Shibano', signature: '<u>Ryan sig</u>' }];
+    localStorage.clear();
+    let g = MPEEmailWindow.open({ ...base, message: START, signature: '<b>Shop sig</b>', aliases: [AL[0]] });
+    await sleep(50); d = document.querySelector('dialog.mew');
+    ok('picker: one address shows plain From text, no picker', !d.querySelector('select[name="from"]') && /From info@/.test(d.querySelector('.from').textContent));
+    d.querySelector('[data-a="close"]').click(); await g;
+    localStorage.clear(); sent = null;
+    g = MPEEmailWindow.open({ ...base, message: START, signature: AL[0].signature, aliases: AL, send: async f => { sent = f; } });
+    await sleep(50); d = document.querySelector('dialog.mew');
+    let sel = d.querySelector('select[name="from"]'); sig = d.querySelector('[data-sig]');
+    ok('picker: shown, first time on Gmail default (info@) with its signature', sel && sel.options.length === 3 && sel.value === AL[0].email && sig.querySelector('b'));
+    sel.value = AL[1].email; sel.dispatchEvent(new Event('change', { bubbles: true }));
+    ok('picker: picking Trevor swaps the signature (formatting kept, one "-- ")', sig.querySelector('i') && !sig.querySelector('b') && (sig.textContent.match(/-- /g) || []).length === 1);
+    d.querySelector('[data-a="send"]').click(); await g;
+    ok('picker: send carries the From header with Gmail display name', sent && sent.from === '"Trevor Kudo" <trevor@mauipowerequipment.com>' && /Trevor sig/.test(sent.html) && !/Shop sig/.test(sent.html));
+    ok('picker: pick remembered on this computer', localStorage.getItem('mpeEmailFromV1') === AL[1].email);
+    g = MPEEmailWindow.open({ ...base, message: START, signature: AL[0].signature, aliases: AL });
+    await sleep(50); d = document.querySelector('dialog.mew');
+    ok('picker: next time defaults to the last pick and its signature', d.querySelector('select[name="from"]').value === AL[1].email && d.querySelector('[data-sig] i'));
+    d.querySelector('[data-a="close"]').click(); await g;
+    // a saved draft keeps its From, over the remembered one
+    localStorage.setItem('mpeEmailFromV1', AL[0].email);
+    g = MPEEmailWindow.open({ ...base, message: START, signature: AL[0].signature, aliases: AL });
+    await sleep(50); d = document.querySelector('dialog.mew'); sel = d.querySelector('select[name="from"]');
+    sel.value = AL[2].email; sel.dispatchEvent(new Event('change', { bubbles: true }));
+    d.querySelector('[data-a="save"]').click(); d.querySelector('[data-a="close"]').click(); await g;
+    localStorage.setItem('mpeEmailFromV1', AL[0].email);
+    g = MPEEmailWindow.open({ ...base, message: START, signature: AL[0].signature, aliases: AL });
+    await sleep(50); d = document.querySelector('dialog.mew');
+    ok('picker: saved draft keeps its From and signature', d.querySelector('select[name="from"]').value === AL[2].email && d.querySelector('[data-sig] u'));
+    d.querySelector('[data-a="close"]').click(); await g;
+    // Send stays blocked when the account is not the shop's, whatever the From
+    localStorage.clear();
+    g = MPEEmailWindow.open({ ...base, accountEmail: 'someone@example.test', message: START, signature: AL[0].signature, aliases: AL });
+    await sleep(50); d = document.querySelector('dialog.mew');
+    ok('picker: wrong Google account still blocks Send', d.querySelector('[data-a="send"]').disabled && /signed in as someone@/.test(d.textContent));
+    d.querySelector('[data-a="close"]').click(); await g;
     return out;
   })()`;
   process.on('unhandledRejection', e => { console.log('FAIL: ' + (e && (e.stack || e.message || JSON.stringify(e)))); app.exit(1); });

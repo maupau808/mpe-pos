@@ -834,7 +834,7 @@ test('order note privacy: toHistory, every sale request kind and the real host\'
   vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, 'email-draft.js'), 'utf8'), ctx);
   emailWin.buildEmailBody = ctx.buildEmailBody;
   const host = K.createHost({ kind: 'web', place: '9', storage: memoryStorage(), signedIn: async () => true, get: async () => [], append: async () => true,
-    identity: async () => ({ email: 'info@example.test', signature: '' }) }, emailWin);
+    identity: async () => ({ email: 'info@example.test', signature: '', aliases: [{ email: 'info@example.test', name: 'Shop', signature: '' }, { email: 't@example.test', name: 'T', signature: 'x' }] }) }, emailWin);
   const clean = (what, v) => { const j = JSON.stringify(v); assert.ok(!/zqxnote/i.test(j) && !j.includes('_hay') && !j.includes('orderNote'), what); };
   for (const n of nums) {
     const r = records.find(x => x.number === n);
@@ -844,6 +844,7 @@ test('order note privacy: toHistory, every sale request kind and the real host\'
     const prep = await host.emailPrepare(r, P.requestFromRecord(r), '');
     assert.ok(prep.pages[0] && prep.message.length > 20, 'the real email window content was built');
     clean(n + ' emailPrepare', prep);
+    assert.equal(prep.aliases.length, 2, 'the From picker list reaches the email window');
   }
 });
 
