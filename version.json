@@ -1,62 +1,62 @@
 {
-  "posRelease": "2026.12.05.1",
+  "posRelease": "2026.12.05.2",
   "forceRelease": "2026.10.17.1",
-  "desktopRelease": "0.3.98",
-  "publishedAt": "2026-12-05T23:07:09Z",
+  "desktopRelease": "0.3.99",
+  "publishedAt": "2026-12-05T23:50:28Z",
   "desktop": {
     "windows": {
-      "version": "0.3.98",
-      "archiveSize": 145705701,
-      "archiveSha256": "5bb0cdc8f2ceda37a8fa230c1882368eee8069913143dd995bdd93136ac8ff39",
+      "version": "0.3.99",
+      "archiveSize": 145717567,
+      "archiveSha256": "738e83553c4b8087e080d9cc10cda7d782e9142fbffcc7f9ed3e2e5fb9406f49",
       "parts": [
         {
-          "fileId": "1QCyVyAmm44JY5CISGerZCk1k9LcGozuR",
-          "name": "MPE-POS-Windows-0.3.98.zip.part-000",
+          "fileId": "1ymc68hHE0jzqUD_P3FEhJDEMRdV0Z03M",
+          "name": "MPE-POS-Windows-0.3.99.zip.part-000",
           "size": 41943040,
-          "sha256": "78627c00a1f06865d5d752f870e00670f4efe520ef9537f93387cbe78f2561a9"
+          "sha256": "5e10046d8bbd5c81e806fd457d5849f518c56b76dc9d2f1195a6a265cf31dec5"
         },
         {
-          "fileId": "1x7N7Z5SPs4FJ808stiY4DiGsNH3MvnWh",
-          "name": "MPE-POS-Windows-0.3.98.zip.part-001",
+          "fileId": "1qYUc10u4-3BGJDQcN1MGYFvtojcMsFX1",
+          "name": "MPE-POS-Windows-0.3.99.zip.part-001",
           "size": 41943040,
-          "sha256": "efa49c018d5fecbdcff06d8bfb4cbff8547621d0fe50c2537f6965ea978bf08f"
+          "sha256": "285851163925c6105b3b1e9397ee125e3b810987385f0f3a893d481385e82f42"
         },
         {
-          "fileId": "1X7559I3WMZDa9Cxz57yuOtastCwUBoeQ",
-          "name": "MPE-POS-Windows-0.3.98.zip.part-002",
+          "fileId": "1YlmD9YGOmwmw2iI_C6alcifjfvafOv8l",
+          "name": "MPE-POS-Windows-0.3.99.zip.part-002",
           "size": 41943040,
-          "sha256": "be4afbe6d35d9ea1110c098ada1f0b003e29b24168a27b23526e9e2030da7e6d"
+          "sha256": "f9d3b674b2dbeecfd9e761b0c5d51ea2083df442b739c21cad592e0522657476"
         },
         {
-          "fileId": "1Z-NrACKPh-xqljukAY4iZLlC_ZZ_XcWY",
-          "name": "MPE-POS-Windows-0.3.98.zip.part-003",
-          "size": 19876581,
-          "sha256": "9856704b1c85a2bd5889b46df6570fc31322ee944030301a9c9322db49ebcf46"
+          "fileId": "1OxadG9C6MYVPURknWFskTgpKgbvVFxfB",
+          "name": "MPE-POS-Windows-0.3.99.zip.part-003",
+          "size": 19888447,
+          "sha256": "2dc6f56a645764e2543b0433ac98704edf54ad3c4944559c3a2bd57dfad38685"
         }
       ]
     },
     "mac": {
-      "version": "0.3.98",
-      "archiveSize": 120109407,
-      "archiveSha256": "ebe1493489fdf4093a637a0a2db5d05e8852d897bbe72eeb2be3ef4f17311186",
+      "version": "0.3.99",
+      "archiveSize": 120121272,
+      "archiveSha256": "00fb8d05b28c9c14f4dab60bf4b9d27bcfb8e666e34efd43b792da21fd181280",
       "parts": [
         {
-          "fileId": "1fHebvKDGuOjo89Zj1d9qbOXWt0V3AKDz",
-          "name": "MPE-POS-mac-arm64-0.3.98.zip.part-000",
+          "fileId": "1zUY_FRvpq9UPeuMFAKGlzIl-Idk0Xa6C",
+          "name": "MPE-POS-mac-arm64-0.3.99.zip.part-000",
           "size": 41943040,
-          "sha256": "e4df0cbdf74ff7b613a30d9fa0e9b8cef8f9393a218a3e90dea6d1c691d7b450"
+          "sha256": "aa6aae31b0e660f415f0244a651c2c14bdaf571a1de282ca1666ec1d6343fe14"
         },
         {
-          "fileId": "1nm721KmBX77JC8yGES5dcF1CscuPPkJu",
-          "name": "MPE-POS-mac-arm64-0.3.98.zip.part-001",
+          "fileId": "1KlkCK7c0JSVc6ls4xjVNzg74LHGjY02U",
+          "name": "MPE-POS-mac-arm64-0.3.99.zip.part-001",
           "size": 41943040,
-          "sha256": "5805c939ef3e2af1feb0ce443480eaaf967f6bf04b9880e2e0aae236a28e3649"
+          "sha256": "bfa9b71c50b15735377d2a3d2b659ff6391c097368a1643db71bdcf1afe30577"
         },
         {
-          "fileId": "1oO3fIVq69Nt4Ebts_jsxiALDQiU5_NFw",
-          "name": "MPE-POS-mac-arm64-0.3.98.zip.part-002",
-          "size": 36223327,
-          "sha256": "15c89d7188a2ce4ab287263a6aae33f5dc4d55b0db88353c01050c4c96d07792"
+          "fileId": "19vLWejA0BWP61TImp8Rgi0qclwlkWI8F",
+          "name": "MPE-POS-mac-arm64-0.3.99.zip.part-002",
+          "size": 36235192,
+          "sha256": "d9413b3cfc9c4c55080812e29916c49ca7aa007a98eb90e066a4e3e8ba2ee42e"
         }
       ]
     }
