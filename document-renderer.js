@@ -257,10 +257,12 @@ function renderOfficialHtml(template, facts, extras, settings, copy) {
     : billToLines(customer);
   const terms = extra.terms || cfg.default_terms;
   const validUntil = longDate(extra.valid_until || plusDays(day, cfg.quote_valid_days));
-  const items = facts.lines.filter((line) => line.kind !== 'note');
+  // A blank note (the register saves an empty one as "(note)") stays in the sale but never prints (Trevor, report 9b53cfcc).
+  const printable = facts.lines.filter((line) => line.kind !== 'note' || (String(line.description).trim() && String(line.description).trim() !== '(note)'));
+  const items = printable.filter((line) => line.kind !== 'note');
   const multi = items.some((line) => !isOne(dec(line.quantity)) || !isZero(dec(line.discount_amount)));
   const rows = [];
-  for (const line of facts.lines) {
+  for (const line of printable) {
     if (line.kind === 'note') {   // notes print where they sit in the sale (Trevor, D16)
       rows.push(fill(`${style}.row.note`, { text: escape(line.description) }));
       continue;

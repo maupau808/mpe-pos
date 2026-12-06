@@ -1369,7 +1369,7 @@ function mpeLoadLib(kind) {
   <script src="ledger-tab.js"></script>
   <script src="email-draft.js"></script>
   <script src="email-window.js"></script>
-  <script src="ledger-data.js?v=2026.12.06.2"></script>
+  <script src="ledger-data.js?v=2026.12.06.3"></script>
   <script src="ledger-host.js"></script>
   <script src="document-renderer.js"></script>
   <script src="shop-settings.js"></script>
@@ -1383,7 +1383,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.06.2';
+const POS_RELEASE = '2026.12.06.3';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -9213,7 +9213,8 @@ function buildCopy2HTML() {
     const descEl = document.getElementById(`desc-${i}`);
     const noteInput = descEl?.querySelector('.note-desc-input');
     const discInput = descEl?.querySelector('.discount-desc-input');
-    const desc = noteInput ? (noteInput.value.trim() || '(note)')
+    if (noteInput && !noteInput.value.trim()) continue;   // a blank note stays on screen but never prints (Trevor, report 9b53cfcc)
+    const desc = noteInput ? noteInput.value.trim()
                 : discInput ? (discInput.value.trim() || 'Discount')
                 : (descEl?.textContent || '');
     if (afterTaxSplit([{ pn, desc, sub: -1 }]).rows.length) continue;
@@ -9393,7 +9394,8 @@ function ledgerDocumentRequest(preview) {   // preview: the register's no-save P
         ? { billing_address: billing }
         : { address: '' }),
     },
-    lines: split.items.map(item => (item.pn === 'Note'
+    // A blank note (saved as the "(note)" placeholder) is kept in the sale but left off the document (Trevor, report 9b53cfcc).
+    lines: split.items.filter(item => item.pn !== 'Note' || (String(item.desc || '').trim() && String(item.desc).trim() !== '(note)')).map(item => (item.pn === 'Note'
       ? { kind: 'note', description: item.desc }
       : { kind: 'item', part_number: item.pn, make: item.make || '', description: item.desc, quantity: String(item.qty),
         serials: [...(item.sn || [])], original_unit_amount: m(item.discountPerUnit ? item.originalEa : item.ea),
@@ -13028,7 +13030,7 @@ function applyOrderDiscount(){
  let base=0;for(const n of rowOrder()){if(n!==i)base+=num(q(`#sub-${n}`)?.dataset.val);}const after=orderTiming==='after',off=Math.min(orderCap(base,after),orderMode==='percent'?orderBase(base,after)*amount/100:amount);const price=q(`#price-${i}`);price.dataset.price=-Math.round(off*100)/100;price.querySelector('.price-edit').value=fmt(-off);q(`#qty-${i}`).value=1;updateSubtotal(i);updateSummary();
 }
 function move(selector,target){const node=typeof selector==='string'?q(selector):selector;if(!node||originals.some(x=>x.node===node))return;const marker=document.createComment('counter-view original');node.before(marker);originals.push({node,marker,target});if(mounted)target.append(node);}
-function mount(){if(mounted||printing)return;mounted=true;originals.forEach(x=>x.target.append(x.node));q('#adminMenuBtn').closest('.menu-wrap').before(q('#cvOptions'));document.body.classList.add('counter-view');document.body.classList.remove('scanner-mode-active');_scannerModeActive=false;clearTimeout(_scannerIdleTimer);sync();updateAdminDot();}
+function mount(){if(mounted||printing)return;mounted=true;try{originals.forEach(x=>x.target.append(x.node));q('#adminMenuBtn').closest('.menu-wrap').before(q('#cvOptions'));document.body.classList.add('counter-view');document.body.classList.remove('scanner-mode-active');_scannerModeActive=false;clearTimeout(_scannerIdleTimer);sync();updateAdminDot();}catch(error){unmount();throw error;}}   /* a throw halfway left the lines moved out of the classic page and the counter never shown: only the dark green page behind showed (report e1417256); now it falls back to the classic view */
 function unmount(){if(!mounted)return;mounted=false;originals.slice().reverse().forEach(x=>x.marker.after(x.node));document.body.classList.remove('counter-view');hideSearch();updateAdminDot();}
 window.setCounterClassicView=function(classic){localStorage.setItem(VIEW_KEY,classic?'1':'0');q('#cvClassic').checked=!!classic;if(classic){if(_regDeposit.cents&&!_regDeposit.locked){_regDeposit=newRegDeposit();flashScanCommand('Deposit cleared: Classic view has no Deposit box','warn');updateSummary();}if(_saleDay){setSaleDay('');flashScanCommand('Sale date cleared: Classic view has no Sale date box','warn');}unmount();}else mount();};window.mountCounterViewForEdit=()=>mount();/* History's edit always uses the compact lines layout, without changing the saved view choice */
 const classic=document.createElement('label');classic.className='menu-check';classic.innerHTML='<input type="checkbox" id="cvClassic"> Classic view';q('#adminMenu').append(classic);q('#cvClassic').addEventListener('change',e=>window.setCounterClassicView(e.target.checked));
