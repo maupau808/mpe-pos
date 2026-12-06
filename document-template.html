@@ -79,7 +79,7 @@ data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABJIAAAH0CAYAAABmeAf/AAA9KElEQVR42u
     .sig-line{font-size:15px;margin-bottom:32px;display:flex;align-items:flex-end;gap:8px}
     .sig-underline{display:inline-block;border-bottom:1px solid #000;width:200px;min-height:18px;padding-left:2px}.sig-underline:not(:empty){border-bottom:0}
     @media(max-width:700px){.wrap{padding:18px}.totals-row,.info{display:block}.summary{width:100%}}
-    @media print{.wrap{max-width:none;padding:0}}
+    @media print{.wrap{max-width:none;padding:0}html:not(.pdf) *{color:#000!important}}
 </template>
 <template data-name="counter.page">
 <!doctype html>
@@ -232,7 +232,7 @@ Ea.
     .pay{margin-top:22px;border-top:1px solid #000;padding-top:9px;font-size:13px;break-inside:avoid}
     .pay p{margin:2px 0}
     @media(max-width:700px){.sheet{padding:18px}.top,.meta,.after{display:block}.kind{text-align:left;margin-top:12px}.totals{margin-top:14px}}
-    @media print{.sheet{max-width:none;padding:0}}
+    @media print{.sheet{max-width:none;padding:0}html:not(.pdf) *{color:#000!important}}
 </template>
 <template data-name="clean.page">
 <!doctype html>
