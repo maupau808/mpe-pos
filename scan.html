@@ -3587,7 +3587,7 @@ const PRICE_FIELDS = ['list', 'cost', 'msrp'];
 const toCents = n => Math.round((Number(n) || 0) * 100);
 // The one margin formula on this page (the card's Margin cell, live while typing).
 function marginText(price, cost) {
-  return price > 0 && cost > 0 ? `${((price - cost) / price * 100).toFixed(1)}%` : '—';
+  return price > 0 && cost > 0 ? `${((price - cost) / price * 100).toFixed(1).replace(/\.0$/, '')}%` : '—';
 }
 function masterListOf(entry) {
   // `list` is carried on rows scanned since this feature; older rows in local
