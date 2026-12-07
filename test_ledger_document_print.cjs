@@ -68,7 +68,7 @@ test('an invoice and a quote print from the sale screen with the new L/Q numbers
   assert.equal(facts.issued.document_date, '2026-10-30');
   assert.equal(facts.totals.total, '228.27');
   const quote = build('quote', screen('Q91002', true));
-  assert.equal(quote.po, '');
+  assert.equal(quote.po, 'PO-5');   // every type keeps its PO (Trevor, 2026-12-06)
   assert.equal(quote.dueDate, null);
   assert.equal(quote.totals.card_fee, '6.85');
   assert.equal(quote.totals.total, '235.12');

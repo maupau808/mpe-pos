@@ -444,7 +444,7 @@ test('F01 fillTxnIntoPOS source: keeps the quote link and restores the card fee 
  assert.match(body, /mine \? mine\.toggles\?\.cardFee : t\.cardFee/);
  assert.match(html, /previous\?\.fromQuote \|\| \(_reprintSource && _reprintSource\.fromQuote\)/);
 });
-test('an invoice PO number is saved in column X, survives an edit, and is read back; other types leave X empty',async()=>{
+test('an invoice PO number is saved in column X, survives an edit, and is read back; a receipt keeps its PO too (Trevor, 2026-12-06)',async()=>{
  const c=setup();c.s._docType='invoice';c.s.draft.po='PO-7731';
  assert.equal(c.save(),true);await c.sync();
  assert.equal(c.sheet()[0][23],'PO-7731');assert.equal(c.sheet()[0].slice(0,16).join('|').includes('PO-7731'),false);
@@ -453,7 +453,7 @@ test('an invoice PO number is saved in column X, survives an edit, and is read b
  const at=html.indexOf('function _parseTxnRows(');
  vm.runInContext(html.slice(at,html.indexOf('\n}\n',at)+3),c.s);
  assert.equal(c.s._parseTxnRows(c.sheet())[0].po,'PO-8000');
- const q=setup();q.s.draft.po='IGNORED';q.save();await q.sync();assert.equal(q.sheet()[0][23],'');
+ const q=setup();q.s.draft.po='PO-R1';q.save();await q.sync();assert.equal(q.sheet()[0][23],'PO-R1');
 });
 
 // ── F01 silent edit session (runEditSession, the register side of History's customer panel) ─────────────────────

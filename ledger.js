@@ -383,7 +383,7 @@
       ? { billing_address: { lines: r.addrLines || (r.street ? [r.street] : []), city: r.city, region: regionOf(r), postal_code: r.zip, country: '' } }
       : { address: r.addr || '' };
     return {
-      po: r.kind === 'invoice' ? s(r.po) : '', type: r.kind, number: r.number || r.txnId, completionAt: completion.toISOString(), documentTime: s(r.time),
+      po: s(r.po), type: r.kind, number: r.number || r.txnId, completionAt: completion.toISOString(), documentTime: s(r.time),
       // Received by (Transactions Y) prints on the signature's Print line; a receipt or quote prints the signature box only with signature: true.
       ...(s(r.receivedBy) ? { received_by: s(r.receivedBy), ...(r.kind === 'receipt' || r.kind === 'quote' ? { signature: true } : {}) } : {}),
       ...(r.kind === 'invoice' && r.paid > 0 ? { paid: m2(r.paid) } : {}), // part or full payments print as Amount paid / Balance due

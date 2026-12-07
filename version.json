@@ -1,8 +1,8 @@
 {
-  "posRelease": "2026.12.06.5",
+  "posRelease": "2026.12.06.6",
   "forceRelease": "2026.10.17.1",
   "desktopRelease": "0.4.7",
-  "publishedAt": "2026-12-06T18:23:36Z",
+  "publishedAt": "2026-12-07T03:56:07Z",
   "desktop": {
     "windows": {
       "version": "0.4.7",

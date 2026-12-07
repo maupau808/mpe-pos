@@ -266,8 +266,8 @@
       ...[c.name, c.company, c.addr, c.city, c.state, c.zip].map(v => v || ''),
       // W: a quote, receipt or invoice marked Presold (Unit Stock presale).
       ['quote', 'receipt', 'invoice'].includes(savedDocType) && order.presell ? 'PRESELL' : '',
-      // X: the invoice's PO number. Past W (PRESELL) so A:P and Q–V stay as they were; readers that need it read A:X.
-      savedDocType === 'invoice' ? String(order.po || '').trim() : '',
+      // X: the PO number (every document type; Trevor, 2026-12-06). Past W (PRESELL) so A:P and Q–V stay as they were; readers that need it read A:X.
+      String(order.po || '').trim(),
       // Y: Received by (printed on the signature's Print line; Trevor 2026-11-13). Any document type; readers that need it read A:Y.
       String(order.receivedBy ?? '').trim()]);
 

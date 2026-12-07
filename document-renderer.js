@@ -370,8 +370,8 @@ function renderOfficialHtml(template, facts, extras, settings, copy) {
   // Ordered by shows at most one name, phone, email and PO #: the first of several. Print-only; the saved customer is untouched.
   const firstOf = (value, splitter) => String(value || '').split(splitter).map((part) => part.trim()).find(Boolean) || '';
   const contactLines = [firstOf(contactName, /[;\n]/), firstOf(customer.phone, /[,;\/\n]|\s+or\s+/i), firstOf(customer.email, /[,;\s]+/)].filter(Boolean);
-  // The PO # leads the Ordered by block, bold like the Bill to name. Invoices only.
-  const poLine = kind === 'invoice' && firstOf(extra.po, /[,;\n]/) ? `<div class="bill-name">PO # ${escape(firstOf(extra.po, /[,;\n]/))}</div>` : '';
+  // The PO # leads the Ordered by block, bold like the Bill to name. Every document type (Trevor, 2026-12-06).
+  const poLine = firstOf(extra.po, /[,;\n]/) ? `<div class="bill-name">PO # ${escape(firstOf(extra.po, /[,;\n]/))}</div>` : '';
   const box = [];
   if (kind === 'invoice') {
     if (issued.due_date) {
