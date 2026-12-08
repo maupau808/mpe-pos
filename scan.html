@@ -259,6 +259,12 @@ body[data-mode="scan"][data-pane="list"] .list-wrap, body[data-mode="scan"][data
 .recent-row { width: 100%; text-align: left; background: none; color: inherit; font: inherit; }
 .recent-row:active { background: var(--panel-2); }
 .row-time { font-size: 11px; font-weight: 400; color: var(--muted); margin-top: 2px; }
+/* Gun order: prices line up from the right like the gun's bands; only the bands to turn are dark. */
+.gun-row { align-items: flex-start; }
+.gun-price { flex: none; min-width: 104px; text-align: right; font-size: 24px; line-height: 1.15; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--dim); }
+.gun-price b { font-weight: 700; color: var(--text); }
+.gun-price b.blank { margin-right: 3px; }
+.gun-item + .gun-item { margin-top: 7px; }
 .list-head {
   position: sticky; top: 0; z-index: 2;
   display: flex; align-items: center; gap: 10px;
@@ -551,6 +557,7 @@ button:focus-visible, a:focus-visible { outline:2px solid var(--focus); outline-
     <b>Recent</b>
     <span class="pill zero" id="recentCount">0</span>
     <div class="top-spacer"></div>
+    <button class="mini" id="recentGun" aria-pressed="false">Gun order</button>
     <button class="mini" id="recentClear">Clear</button>
   </div>
   <div id="recentRows"></div>
@@ -3906,11 +3913,85 @@ function reopenRecent(r) {
   setCard(part, { serial: r.serial });
   if (typeof setView === 'function') setView('item');
 }
+// Gun order (Trevor, 2026-12-07): scan one of each item being priced, then read the
+// prices in the order that turns the fewest price-gun bands. A band is one character
+// of the price, lined up from the right: 10.99 to 4510.99 turns two, 10.99 to 21.45 four.
+let recentGun = false;
+function gunBands(cents) { return String(Math.round(cents)).padStart(3, '0'); }
+function gunChanges(a, b) {
+  const n = Math.max(a.length, b.length), x = a.padStart(n), y = b.padStart(n);
+  let turned = 0;
+  for (let i = 0; i < n; i++) if (x[i] !== y[i]) turned++;
+  return turned;
+}
+function gunOrder(centsList) {
+  const prices = [...new Set(centsList)].sort((p, q) => p - q);
+  // ponytail: nearest price from every possible start, shortest run kept. Close to the
+  // fewest turns, not proven fewest; swap in an exact search if a run ever looks wasteful.
+  let best = prices, bestTurns = Infinity;
+  for (const start of prices) {
+    const left = prices.filter(p => p !== start), run = [start];
+    let turns = 0;
+    while (left.length) {
+      const from = gunBands(run[run.length - 1]);
+      let pick = 0, least = Infinity;
+      left.forEach((p, i) => { const d = gunChanges(from, gunBands(p)); if (d < least) { least = d; pick = i; } });
+      turns += least; run.push(left.splice(pick, 1)[0]);
+    }
+    if (turns < bestTurns) { bestTurns = turns; best = run; }
+  }
+  return best;
+}
+// One entry per price in gun order, each with its items (a part scanned twice counts once).
+function gunRows() {
+  const seen = new Set(), byPrice = new Map();
+  for (const r of recent) {
+    const key = normalizePN(r.pn) + '|' + r.make;
+    if (r.unknown || seen.has(key)) continue;
+    seen.add(key);
+    const cents = Math.round(r.price * 100);
+    if (!byPrice.has(cents)) byPrice.set(cents, []);
+    byPrice.get(cents).push(r);
+  }
+  return gunOrder([...byPrice.keys()]).map(cents => ({ cents, items: byPrice.get(cents) }));
+}
+// The price as the gun shows it; a band is dark (b) when it differs from the price
+// before, and "_" marks a band that has to be blanked.
+function gunPriceNode(cents, before) {
+  const now = gunBands(cents), was = before === null ? '' : gunBands(before);
+  const n = Math.max(now.length, was.length), x = now.padStart(n), y = was.padStart(n);
+  const node = document.createElement('div'); node.className = 'gun-price';
+  for (let i = 0; i < n; i++) {
+    if (i === n - 2) node.append('.');
+    if (x[i] === ' ' && y[i] === ' ') continue;
+    const turned = before === null || x[i] !== y[i], ch = x[i] === ' ' ? '_' : x[i];
+    if (!turned) { node.append(ch); continue; }
+    const b = document.createElement('b'); b.textContent = ch; if (ch === '_') b.className = 'blank'; node.append(b);
+  }
+  return node;
+}
 function renderRecent() {
   const cell = (cls, text) => { const n = document.createElement('div'); n.className = cls; n.textContent = text; return n; };
   $('recentCount').textContent = String(recent.length);
   $('recentClear').disabled = !recent.length;
+  $('recentGun').className = 'mini' + (recentGun ? ' go' : '');
   if (!recent.length) { $('recentRows').replaceChildren(cell('empty-note', 'Scans show up here.')); return; }
+  if (recentGun) {
+    const rows = gunRows();
+    if (!rows.length) { $('recentRows').replaceChildren(cell('empty-note', 'Scan one of each item to price.')); return; }
+    $('recentRows').replaceChildren(...rows.map((g, i) => {
+      const row = document.createElement('div'); row.className = 'row gun-row';
+      const main = document.createElement('div'); main.className = 'row-main';
+      main.append(...g.items.map(r => {
+        const item = document.createElement('div'); item.className = 'gun-item';
+        item.append(cell('row-desc', r.desc || r.pn), cell('row-sub', [r.make, r.pn].filter(Boolean).join(' · ')));
+        return item;
+      }));
+      row.append(gunPriceNode(g.cents, i ? rows[i - 1].cents : null), main);
+      return row;
+    }));
+    return;
+  }
   $('recentRows').replaceChildren(...recent.map(r => {
     const row = document.createElement(r.unknown ? 'div' : 'button');
     row.className = 'row recent-row' + (r.unknown ? ' unresolved' : '');
@@ -4178,6 +4259,9 @@ renderLabelRun();
 $('leaveMode').addEventListener('click', () => enterScannerMode(scannerMode === 'serial' ? 'scan' : 'serial'));
 $('paneRecent').addEventListener('click', () => setPane('recent'));
 $('recentClear').addEventListener('click', () => { recent = []; save(K_RECENT, recent); renderRecent(); });
+$('recentGun').addEventListener('click', () => {
+  recentGun = !recentGun; $('recentGun').setAttribute('aria-pressed', String(recentGun)); renderRecent();
+});
 renderRecent();
 $('paneList').addEventListener('click', () => setPane('list'));
 $('paneLabels').addEventListener('click', () => setPane('labels'));
