@@ -161,7 +161,13 @@
       $('[data-p="cc"]').textContent = v.cc; $('[data-p="cc"]').hidden = $('[data-p="cclabel"]').hidden = !v.cc.trim();
       $('.body').srcdoc = '<!doctype html><meta charset="utf-8"><body style="margin:12px 14px">' + mail.html;
     }
+    // Ctrl+. (bug report) typed with the keyboard inside a preview frame never reaches the page: pass it up, as History's own document frame does.
+    const bugKey = f => f.addEventListener('load', () => { try { f.contentDocument.addEventListener('keydown', e => {
+      if (e.key === '.' && e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); d.dispatchEvent(new root.KeyboardEvent('keydown', { key: '.', code: 'Period', ctrlKey: true, bubbles: true, cancelable: true })); }
+    }); } catch (_) { /* a frame we cannot reach keeps its keys */ } });
+    bugKey($('.body'));
     const pages = [...d.querySelectorAll('.page')];
+    pages.forEach(bugKey);
     // No scripts run in the page frames; same-origin only so the frame can be sized to the whole document.
     pages.forEach((f, i) => { f.onload = () => { try { f.style.height = Math.max(1056, f.contentDocument.documentElement.scrollHeight) + 'px'; } catch (_) { /* keep 1056 */ } scale(); }; f.srcdoc = opts.pages[i]; });
     function scale() {

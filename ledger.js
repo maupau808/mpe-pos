@@ -1419,6 +1419,7 @@
     const sentOf = r => (st.marks.sent || {})[r.txnId] || (st.marks.sent || {})[r.number]; // the emailed date: the panel's "Emailed ..." and the list's Sent tag
     // Row: who (or the top item), total; then date and time, and the type with its status for invoices.
     function rowHtml(r) {
+      const paid = r.kind === 'invoice' && r.state === 'paid'; // fully paid: a check mark replaces the Sent tag (report 8262d05c)
       const owing = r.kind === 'invoice' && UNPAID.has(r.state); // the due status takes the time's place on the date line (Trevor, Nov 6)
       const when = [fmtDList(r.date, st.today), owing ? '' : fmtT(r.time)].filter(Boolean).join(' · ');
       // Type spot (Trevor, Nov 2): only Cancelled, Repair, Invoice or Quote, in that order; a sale shows nothing. Labor makes it Repair.
@@ -1426,7 +1427,7 @@
       const kind = r.state === 'cancelled' ? '<b class="k-cancel">Cancelled</b>' : repair ? '<b class="k-repair">Repair</b>' : r.kind === 'receipt' ? '' : `<b class="k-doc">${esc(KIND_LABEL[r.kind])}</b>`;
       return `<button class="row${r.state === 'void' || r.state === 'cancelled' ? ' is-void' : ''}" role="option" data-id="${esc(r.txnId)}" aria-selected="${r.txnId === ui.sel}">
         <span class="nm${r.qboBuyer || !(r.company || r.name) ? ' noname' : ''}">${esc(r.qboBuyer ? 'QuickBooks buyer: ' + r.qboBuyer.name : who(r))}</span><span class="amt num">${money(UNPAID.has(r.state) ? r.balance : r.total)}</span>
-        <span class="sub num">${esc(when)}${owing ? `<span class="due-count${r.state === 'overdue' ? ' late' : ''}">${esc(statusOf(r, st.today).text)}</span>` : ''}</span><span class="when">${sentOf(r) ? '<span class="sent" title="Emailed">Sent</span>' : ''}${kind}</span></button>`;
+        <span class="sub num">${esc(when)}${owing ? `<span class="due-count${r.state === 'overdue' ? ' late' : ''}">${esc(statusOf(r, st.today).text)}</span>` : ''}</span><span class="when">${paid ? '<span class="paid" role="img" aria-label="Paid" title="Paid">\u2713</span>' : sentOf(r) ? '<span class="sent" title="Emailed">Sent</span>' : ''}${kind}</span></button>`;
     }
 
     // Customer row: name, what is owed, then contact and last activity.

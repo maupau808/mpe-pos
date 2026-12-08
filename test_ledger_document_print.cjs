@@ -155,7 +155,7 @@ test('the Print button, Manual print, Save PDF and Email try the template first 
   assert.match(manual, /!window\.mpeDesktop && await printDocumentInBrowser\(ledgerDocumentRequest\(\)\)/);
   assert.match(manual, /window\.print\(\)/);
   assert.match(page, /const templatePdf = await templatePdfBlob\(ledgerDocumentRequest\(\)\)/);
-  assert.match(page, /const templatePage = \(await documentPagesFor\(ledgerDocumentRequest\(\)\)\)\?\.\[0\] \|\| null/);
+  assert.match(page, /const docRequest = ledgerDocumentRequest\(\);[^\n]*\n\s*const templatePage = \(await documentPagesFor\(docRequest\)\)\?\.\[0\] \|\| null/);
   // Quick print: nothing the Desktop Print button runs waits on the network for the template.
   const tools = page.slice(page.indexOf('let _docTools = null;'), page.indexOf('let _printMoneySnapshot'));
   assert.match(tools, /if \(!window\.mpeDesktop\) setTimeout\(/, 'the website fetches the template shortly after load, not at Print');

@@ -1,6 +1,5 @@
 /* Gmail draft pieces shared by the register (index.html) and the Ledger page (ledger.html): base64 helpers, the MIME
- * builder and the email body. Moved here from index.html (one change: checkoutTotals is skipped when frozen totals are given) so both pages use ONE copy. buildEmailBody needs the
- * register's checkoutTotals only when order.ledgerTotals is absent; _emailIdentity needs the register's desktopGoogleAvailable.
+ * builder and the email body. Moved here from index.html so both pages use ONE copy. _emailIdentity needs the register's desktopGoogleAvailable.
  * Classic script: the functions are page globals, as they were inline. Test: node POS/test_email_document.cjs */
 function _bytesToB64(bytes) {
   let bin = ''; const chunk = 0x8000;
@@ -81,49 +80,42 @@ async function _emailIdentity(token) {
   return { email: sender.sendAsEmail, accountEmail: aliases.find(alias => alias.isPrimary)?.sendAsEmail || sender.sendAsEmail, signature: sender.signature || '', aliases: _sendAsList(aliases) };
 }
 
+// The email window's starting message (Trevor, report b1ff05ce, 2026-12-07): a short greeting, then a mini invoice with the numbers the
+// attached PDF shows, taken from the document request the PDF is made from (order.request: lines, totals, payments). Plain text, one
+// "qty × item - price" line per line item (note lines as they sit, $0 lines kept), then Subtotal, Tax, Total, payments and Remaining due.
+// Never Cost or margin. Invoices with a live pay link (order.payLink) add the pay lines. No request: greeting only.
 function buildEmailBody(order, title, number, dateStr, signature = '') {
-  // A short summary, not a copy of the invoice: the attached PDF is the document.
-  const esc = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const money = value => '$' + Number(value).toFixed(2);
-  const items = order.items || [];
-  const frozenTotals = order.ledgerTotals;
-  const split = globalThis.MPELedgerData?.splitOrderDiscount?.(items) || { items, discount: 0 };   // an after-tax order discount is not taxed
-  const subtotal = split.items.reduce((sum, item) => sum + (parseFloat(item.sub) || 0), 0);
-  const total = frozenTotals ? Number(frozenTotals.total) : checkoutTotals(subtotal, !!order.toggles?.cardFee, 0, split.discount).total;
   const kind = String(title).toLowerCase();
-  const plus30 = () => {
-    const d = new Date(dateStr);
-    if (Number.isNaN(d.getTime())) return '';
-    d.setDate(d.getDate() + 30);
-    return d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
-  };
-  const names = items.filter(item => String(item.desc || item.pn || '').trim()).map(item => {
-    const qty = parseFloat(item.qty) || 1;
-    return String(item.desc || item.pn).trim() + (qty !== 1 ? ` (${qty})` : '');
-  });
-  const itemText = names.length > 5 ? names.slice(0, 5).join(', ') + `, and ${names.length - 5} more` : names.join(', ');
-  const rows = [['Date', dateStr]];
-  if (kind === 'invoice') rows.push(['Due', plus30()]);
-  if (kind === 'quote') rows.push(['Valid until', plus30()]);
-  rows.push(['Items', itemText], ['Total', money(total)]);
-  const shown = rows.filter(([, value]) => value);
-  const greeting = 'Aloha' + (order.customer?.name ? ' ' + order.customer.name : '') + ',';
-  const intro = `Your ${kind} ${number} from Maui Power Equipment is attached.`;
-  const cell = 'padding:3px 16px 3px 0;vertical-align:top;text-align:left';
-  const table = `<table style="border-collapse:collapse;font-size:14px;margin:8px 0 4px">` +
-    shown.map(([label, value]) => `<tr><td style="${cell};color:#555">${esc(label)}</td>` +
-      `<td style="${cell}${label === 'Total' ? ';font-weight:bold' : ''}">${esc(value)}</td></tr>`).join('') + `</table>`;
-  // The summary sits before the signature, so Gmail swapping the signature never touches it.
-  const signatureHtml = _signatureHtml(signature);
-  // Invoices only (History passes order.payLink): the Helcim pay page, bank transfer first. Absent = output exactly as before.
+  const cents = v => Math.round((Number(v) || 0) * 100);
+  const usd = c => (c < 0 ? '-' : '') + '$' + (Math.abs(c) / 100).toFixed(2);
+  const name = String(order.customer?.name || '').trim();
+  const first = name.includes(',') ? name : name.split(/\s+/)[0];   // "Last, First" keeps whole: no guessing which word is the first name
+  const greeting = `Aloha${first ? ' ' + first : ''}, your ${kind} ${number} from Maui Power Equipment is attached.`;
+  const req = order.request;
+  let mini = '';
+  if (req && req.totals) {
+    const t = req.totals, row = (label, c) => `${label}: ${usd(c)}`;
+    const lines = (req.lines || []).map(l => l.kind === 'note' ? String(l.description || '').trim()
+      : `${String(l.quantity || '1').trim()} × ${String(l.description || l.part_number || '').trim()} - ${usd(cents(l.line_total))}`).filter(Boolean);
+    const sums = [row('Subtotal', cents(t.subtotal))];
+    if (cents(t.card_fee)) sums.push(row('Card fee', cents(t.card_fee)));
+    if (cents(t.rounding)) sums.push(row('Rounding', cents(t.rounding)));
+    sums.push(row('Tax', cents(t.tax)));
+    if (cents(t.discount_after_tax)) sums.push(row('Discount', -cents(t.discount_after_tax)));
+    sums.push(row('Total', cents(t.total)));
+    // Payments as the PDF prints them: the payment list, else the older Amount paid / Deposit paid single line.
+    const paid = req.payments ? req.payments.map(p => [`Paid ${String(p.date).slice(5, 7)}/${String(p.date).slice(8, 10)}`, cents(p.amount)])
+      : cents(req.paid) ? [['Paid', cents(req.paid)]] : cents(req.deposit) ? [['Deposit paid', cents(req.deposit)]] : [];
+    if (paid.length && (kind === 'invoice' || kind === 'quote')) {
+      paid.forEach(([label, c]) => sums.push(row(label, -c)));
+      sums.push(row('Remaining due', Math.max(0, cents(t.total) - paid.reduce((n, [, c]) => n + c, 0))));
+    }
+    mini = [`${title} ${number}`, ...lines].join('\n') + '\n\n' + sums.join('\n');
+  }
+  // Invoices only (History passes order.payLink): the Helcim pay page, bank transfer first.
   const payLink = kind === 'invoice' ? String(order.payLink || '').trim() : '';
-  const payText = payLink ? `Pay online: ${payLink}\nBank transfer has no card fee, and card payments carry a surcharge.` : '';
-  const payHtml = payLink ? `<p>Pay online: <a href="${esc(payLink)}">${esc(payLink)}</a><br>Bank transfer has no card fee, and card payments carry a surcharge.</p>` : '';
-  const html = `<div dir="ltr" style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#111">` +
-    `<p>${esc(greeting)}</p><p>${esc(intro)}</p>${table}${payHtml}${signatureHtml}</div>`;
-  const text = [greeting, intro, shown.map(([label, value]) => `${label}: ${value}`).join('\n'), payText,
-    _signatureText(signature)].filter(Boolean).join('\n\n');
-  return { html, text };
+  const pay = payLink ? `Pay online: ${payLink}\nBank transfer has no card fee, and card payments carry a surcharge.` : '';
+  return buildTypedEmail([greeting, mini, pay].filter(Boolean).join('\n\n'), signature);
 }
 function _signatureHtml(signature) {
   // One blank line before the signature (Trevor, 2026-11-07): the 1em top margin merges with the last paragraph's bottom margin.
