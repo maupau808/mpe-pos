@@ -229,6 +229,13 @@ dialog form{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .cinfo{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;font-size:14.5px}
 .cinfo dt{color:var(--ink-3);font-size:13px}
 .cinfo dd{min-width:0;overflow-wrap:anywhere}
+.ppl{border-top:1px solid var(--line-2)}
+.pp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr) minmax(0,1.3fr);gap:10px;padding:7px 6px;border-bottom:1px solid var(--line-2);font-size:14px}
+.pp>span{min-width:0;overflow-wrap:anywhere}.ppn{font-weight:600}
+.ppadd{margin-top:8px}
+.ppform{display:grid;grid-template-columns:1.2fr .8fr 1.2fr auto auto;gap:6px;margin-top:8px;align-items:center}
+.ppform input{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:5px;min-width:0}
+.ppform .err{grid-column:1/-1;font-size:13px;color:var(--red)}
 .cbal{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-top:14px;font-size:13px}
 .crecs{border-top:1px solid var(--line-2)}
 .crec{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) auto;gap:8px;align-items:baseline;width:100%;padding:8px 6px;border:0;border-bottom:1px solid var(--line-2);background:transparent;text-align:left;font-size:14px}
@@ -324,7 +331,7 @@ body.dragging{cursor:col-resize;user-select:none}
 .rq-sw:disabled{cursor:default;color:var(--ink-3)}.rq-sw:disabled i{opacity:.55}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
-<script src="ledger-data.js?v=2026.12.07.2"></script>
+<script src="ledger-data.js?v=2026.12.08.1"></script>
 <script src="shop-settings.js"></script>
 <!-- document-renderer.js is a byte-for-byte copy of POSDesktop/src/document-renderer.js (test_document_renderer_copy.cjs). -->
 <script>var module = { exports: {} };</script>

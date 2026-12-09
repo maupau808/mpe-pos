@@ -867,6 +867,29 @@
     });
     return out;
   }
+  // customerPeople(rows newest first [{ name, phone, email }], company) -> the customer's people, newest first (Trevor, 2026-12-08,
+  // report dde9e85d). Each Customers-tab row the register or History writes for one customer holds one person, so a sale saved
+  // with a new name typed over the autofilled one adds that person. Same name (any case) = same person, the newest phone and email
+  // win. A row whose name is blank or the company is an inbox (AP), kept only when its phone or email is not already a named
+  // person's. Comma-typed emails stay with their row. named(people) counts real people: inboxes never count.
+  function customerPeople(rows, company) {
+    const co = s(company).toLowerCase(), out = [], seen = new Map();
+    const dig = v => s(v).replace(/\D/g, '');
+    for (const r of rows || []) {
+      let name = s(r && r.name);
+      if (name.toLowerCase() === co) name = '';
+      const phone = s(r && r.phone), email = s(r && r.email);
+      if (!name && !phone && !email) continue;
+      const id = name ? 'n:' + name.toLowerCase() : 'x:' + dig(phone) + '|' + email.toLowerCase();
+      if (seen.has(id)) continue;
+      const p = { name, phone, email };
+      seen.set(id, p); out.push(p);
+    }
+    // An inbox line that only repeats a named person's phone or email is that person, not a second contact.
+    const taken = new Set(out.filter(p => p.name).flatMap(p => [p.phone && 'p' + dig(p.phone), p.email && 'e' + p.email.toLowerCase()]).filter(Boolean));
+    return out.filter(p => p.name || !((p.phone && taken.has('p' + dig(p.phone))) || (p.email && taken.has('e' + p.email.toLowerCase())) || (!p.email && !p.phone)));
+  }
+  const namedPeople = people => (people || []).filter(p => p.name);
   const newerRow = (a, b) => (b.added > a.added || (b.added === a.added && b.order > a.order) ? b : a);
   const joinAddr = c => [c.street, [c.city, c.region, c.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '); // display only
   // qbo: the file's customers array; sheetRows: Customers tab rows; records: model.records (QuickBooks merged in, states derived).
@@ -926,7 +949,10 @@
         || (seen && { company: seen.company, name: seen.name, phone: seen.phone, email: seen.email, street: seen.street, city: seen.city,
           region: s(seen.region) || '', zip: seen.zip }) || (buyer && { name: s(buyer.name) }) || {};
       if (!(s(from.company) || s(from.name))) continue; // nothing to call it by
-      const c = { id: g.id, txnId: g.id, qboId: g.qboId, company: s(from.company), name: s(from.name), phone: s(from.phone), email: s(from.email),
+      const qPerson = q && { name: [s(q.given), s(q.family)].filter(Boolean).join(' '), phone: s(q.phone || q.mobile), email: s(q.email) };
+      const people = customerPeople(g.rows.slice().sort((a, b) => (newerRow(a, b) === a ? -1 : 1)).concat(qPerson ? [qPerson] : []), from.company);
+      const lead = s(from.company) && namedPeople(people)[0]; // a company's contact is its most recent named person (the newest row may be an inbox)
+      const c = { id: g.id, txnId: g.id, qboId: g.qboId, company: s(from.company), name: lead ? lead.name : s(from.name), phone: lead ? lead.phone : s(from.phone), email: lead ? lead.email : s(from.email), people,
         street: s(from.street), city: s(from.city), region: s(from.region), zip: s(from.zip), memo, edited: !!row, inactive: !!(q && q.active === false),
         last, count: g.records.length, records: g.records };
       const owed = owedSummary(g.records);
@@ -1108,5 +1134,5 @@
     return !txn || cents(money(txn[12])) !== cents(r.total);
   }
   return { CREDIT_LABELS, creditKey, resolveCredit, creditBalances, creditCap, undoCredit, autoCreditRow, creditUseRow, pendingCreditMoves, refundDue, editMoney, payLinkStale, missingInfo, emailedChangedSince, isPlaceholderBuyer, transactionRowsFingerprint, transactionRowsMatch, transactionBlockEnd, transactionRowsForOrder, DATE_MIN, dateOk, NET_DAYS, SOON_DAYS, METHODS, PAYMENT_COLUMNS, parseTransactions, parsePayments, parseMarks, cancelledIds, buildMarkRow, orderNoteText, buildPaymentRow, helcimPaymentRows,
-    buildVoidRow, beforeNote, undoRows, splitOrderDiscount, honoluluToday, factsFromRequest, documentPages, storeCreditNote, qboRecords, mergeQbo, qboEnteredThrough, qboWeek, qboMissing, COUNT_FROM, CUSTOMER_COLUMNS, MEMO_NONE, customerKey, buildCustomerRow, parseCustomerRows, buildCustomers, livePayments, derive, filter, owedSummary, search, create };
+    buildVoidRow, beforeNote, undoRows, splitOrderDiscount, honoluluToday, factsFromRequest, documentPages, storeCreditNote, qboRecords, mergeQbo, qboEnteredThrough, qboWeek, qboMissing, COUNT_FROM, CUSTOMER_COLUMNS, MEMO_NONE, customerKey, customerPeople, namedPeople, buildCustomerRow, parseCustomerRows, buildCustomers, livePayments, derive, filter, owedSummary, search, create };
 });

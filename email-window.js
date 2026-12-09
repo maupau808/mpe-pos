@@ -6,6 +6,7 @@
  *   payLink (History only, optional): { url, canAdd, add: async () => ({ url } | { error }), startMessage: url => message }. url set: shows the
  *     link + Copy. No url and canAdd: an "Add pay link" button above the attachment line; add() creates the link, then the message gets it
  *     (untouched message = startMessage(url); edited = the pay lines appended, worded by startMessage so email-draft.js stays the one source).
+ *   people (optional): [{ name, email }], the customer's people (report dde9e85d); two or more show as picks under To that add or take out that address.
  *   aliases (optional): [{ email, name, signature }], the account's send-as addresses from Gmail; more than one shows a From picker (last pick kept per computer).
  *   fields: { from (the From header), to, cc, bcc, subject, message, text, html }   resolves { sent: true, to } or null when closed.
  * Needs email-draft.js (buildTypedEmail, parseEmailList). Test: node POS/test_email_window.cjs */
@@ -45,6 +46,10 @@
 .mew .lbl{font-size:13px;font-weight:600;color:#4f5d52}
 .mew .grow{flex:1;display:flex;flex-direction:column}
 .mew .link{background:none;border:0;padding:0;color:#24683a;text-decoration:underline;font:inherit;font-size:13px;cursor:pointer;align-self:flex-start}
+.mew .picks{display:flex;flex-wrap:wrap;gap:5px;margin-top:-4px}
+.mew .pick{border:1px solid #d5ddd3;border-radius:12px;background:#fff;padding:2px 10px;font:inherit;font-size:12.5px;color:#202c24;cursor:pointer}
+.mew .pick.on{background:#e8f2eb;border-color:#9cc3a8}
+.mew .pick.on::before{content:'✓ ';color:#24683a}
 .mew .hint{font-size:12.5px;color:#5f6b61}
 .mew .err{min-height:18px;font-size:13px;color:#b3261e}
 .mew .ok{font-size:13px;color:#2f4339}
@@ -86,7 +91,7 @@
   }
 
   function open(opts) {
-    const aliases = opts.aliases || [], pick = aliases.length > 1;
+    const aliases = opts.aliases || [], pick = aliases.length > 1, people = opts.people || [];
     const aliasOf = email => aliases.find(a => String(a.email).toLowerCase() === String(email || '').toLowerCase());
     let remembered = ''; try { remembered = store().getItem(FROM_KEY) || ''; } catch (_) { /* blocked storage */ }
     let cur = (pick && aliasOf(remembered) || aliasOf(opts.from) || { email: opts.from }).email;   // the From in use; first time = Gmail's default
@@ -102,6 +107,7 @@
         <div><h2>${esc(opts.heading || 'Email')}</h2>${pick ? `<div class="from"><label>From <select name="from">${aliases.map(a => `<option value="${esc(a.email)}">${esc(a.name ? a.name + ' · ' + a.email : a.email)}</option>`).join('')}</select></label></div>` : opts.from ? `<div class="from">From ${esc(opts.from)}</div>` : ''}</div>
         <div class="saved hint" hidden></div>
         <label>To<input name="to" autocomplete="off" spellcheck="false"></label>
+        ${people.length > 1 ? `<div class="picks">${people.map((p, i) => `<button type="button" class="pick" data-pick="${i}" title="${esc(p.email)}">${esc(p.name || p.email)}</button>`).join('')}</div>` : ''}
         <button type="button" class="link" data-a="ccbcc">Add Cc or Bcc</button>
         <label data-cc hidden>Cc<input name="cc" autocomplete="off" spellcheck="false"></label>
         <label data-cc hidden>Bcc<input name="bcc" autocomplete="off" spellcheck="false"></label>
@@ -206,6 +212,15 @@
       payRow(out.url); preview();
     }
     const err = t => { $('.err').textContent = t || ''; };
+    // To picks: a pick is ticked while its address is in To; clicking adds it at the end or takes it out, leaving the rest as typed.
+    const toList = () => field('to').value.split(/[,;]/).map(x => x.trim()).filter(Boolean);
+    const picksOn = () => d.querySelectorAll('[data-pick]').forEach(b => { const e = people[+b.dataset.pick].email.toLowerCase(); b.classList.toggle('on', toList().some(x => x.toLowerCase().includes(e))); });
+    function togglePick(i) {
+      const e = people[i].email, list = toList(), has = list.filter(x => x.toLowerCase().includes(e.toLowerCase()));
+      field('to').value = (has.length ? list.filter(x => !has.includes(x)) : [...list, e]).join(', ');
+      picksOn(); err(''); preview();
+    }
+    picksOn();
     return new Promise(resolve => {
       function finish(result) { root.removeEventListener('resize', scale); d.close(); d.remove(); resolve(result); }
       function tryClose() {
@@ -214,15 +229,17 @@
         finish(null);
       }
       d.addEventListener('cancel', e => { e.preventDefault(); tryClose(); });
-      d.addEventListener('input', () => { err(''); clearTimeout(timer); timer = setTimeout(preview, 150); });
+      d.addEventListener('input', () => { picksOn(); err(''); clearTimeout(timer); timer = setTimeout(preview, 150); });
       d.addEventListener('click', async e => {
+        const pk = e.target.closest('[data-pick]');
+        if (pk && !busy) return togglePick(+pk.dataset.pick);
         const a = e.target.closest('[data-a]') && e.target.closest('[data-a]').dataset.a;
         if (!a || busy) return;
         if (a === 'ccbcc') { showCc(true); field('cc').focus(); }
         if (a === 'close') tryClose();
         if (a === 'addlink') await addLink(e.target.closest('[data-a]'));
         if (a === 'copylink') { const b = e.target.closest('[data-a]'); try { await root.navigator.clipboard.writeText(payEl.querySelector('.u').title); b.textContent = 'Copied'; } catch (_) { b.textContent = 'Select and copy'; } }
-        if (a === 'restart') { fill(start); showCc(false); if (opts.key) dropSaved(opts.key); savedNote(0); clean = JSON.stringify(values()); preview(); }
+        if (a === 'restart') { fill(start); picksOn(); showCc(false); if (opts.key) dropSaved(opts.key); savedNote(0); clean = JSON.stringify(values()); preview(); }
         if (a === 'save') {
           const at = Date.now();
           if (!opts.key || !writeSaved(opts.key, { ...values(), savedAt: at })) return err('The draft could not be saved on this computer.');

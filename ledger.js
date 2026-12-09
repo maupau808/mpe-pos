@@ -874,6 +874,19 @@
       + lines.map(x => `<div class="cs">${esc(x)}</div>`).join('') + (credit ? `<div class="ccredit">${creditPill(credit)}</div>` : '')
       + (save ? `<button type="button" class="btn sm cqs" data-act="qboSave"${save === 'off' ? ' disabled' : ''}>Save to this sale</button>` : '') + '</div>';
   }
+  // People on a company (report dde9e85d): one line per person or inbox, newest first, and the Add person form. Adding one appends
+  // ONE Customers row (the customer's own fields, that person's name / phone / email), the same save as Edit.
+  function peopleHtml(c, add, busy) {
+    const people = c.people || [], v = add && add.id === c.id ? add : null;
+    const row = p => `<div class="pp"><span class="ppn${p.name ? '' : ' muted'}">${esc(p.name || 'Inbox (no name)')}</span><span class="num">${esc(p.phone || '')}</span><span>${esc(p.email || '')}</span></div>`;
+    const list = people.length > 1 ? `<h3>People (${people.length})</h3><div class="ppl">${people.map(row).join('')}</div>` : '';
+    if (!c.company) return list;
+    if (!v) return list + `<button class="btn quiet sm ppadd" data-act="personAdd">+ Add person or inbox</button>`;
+    return list + `<div class="ppform"><input id="ppName" placeholder="Name (blank for an inbox like accounts payable)" value="${esc(v.name)}"${busy ? ' disabled' : ''}>`
+      + `<input id="ppPhone" placeholder="Phone" value="${esc(v.phone)}"${busy ? ' disabled' : ''}><input id="ppEmail" placeholder="Email" value="${esc(v.email)}"${busy ? ' disabled' : ''}>`
+      + `<button class="btn quiet sm" data-act="personCancel"${busy ? ' disabled' : ''}>Cancel</button><button class="btn primary sm" data-act="personSave"${busy ? ' disabled' : ''}>${busy ? 'Saving…' : 'Add'}</button>`
+      + (v.err ? `<div class="err" role="alert">${esc(v.err)}</div>` : '') + '</div>';
+  }
   // Customer memo (shop only, Customers column K). It sits at the top of the customer card and is typed in place: click it (or
   // "Add memo"), Enter saves, Shift+Enter is a new line, Escape cancels. ed = the open editor { id, text, err } or null. An app that
   // cannot read column K (ready false) shows no memo at all.
@@ -1082,7 +1095,7 @@
     const live = L.livePayments(L.parsePayments(payRows));
     return live.filter(p => p.method === 'credit_given' && !p.txnId && L.resolveCredit(p.customer, ctx) === key).sort((a, b) => lt(b.recorded_at, a.recorded_at))[0] || null;
   }
-  const pure = { fmtDList, qboOneOutcome, qboMergeOne, QBO_ONE_TEXT, colsDefault, colsClamp, COLS_KEY, LOCK, STALE_LOOK, editTitleHtml, editRailHtml, docLineHtml, custCardHtml, memoHtml, memoKey, memoFields, memoFirstLine, custNameHtml, customerRef, railTopHtml, railMoneyHtml, canEditDue, dueEditHtml, checkDue, dueRows, canEditDate, dateEditHtml, checkDate, dateRows, driveNote, orderNoteHtml, noteKey, checkNote, noteRows, qboRefreshHtml, HIDE_CANCELLED_MS, ARCHIVE_DAYS, cancelGone, nextHideAt, keepSelection, groupOpen, openRows, menuItems, reviewSwitchHtml, timelineHtml, emailPayLink, PAY_TOKEN, CREDIT_FROM, creditDue, creditText, creditPill, giveCreditRows, takeCredit, moveCredits, lastGiven, editFlow, followUpRuns, followUpText, railActsHtml, SALES_SUBS, MISSING_FIELDS, documentUnchanged, nextSelection, custEditStart, custEditModel, custEditHtml, custSuggest, custPick, custTyped, PICK_LOCK, CUST_KEYS, customerPatch, customerChange, editOutcomeText, qboSavable, qboBulkList, qboPatch, qboOutcome, qboEndText, makeToast, qboMissingOf, qboWeekOf, qboWeekText, qboMissingRows, qboMissingLabel, QBO_MISSING_UI, txnBlock, qboSaveBar, runQboSave, qboAsOf, qboBar, runQboRefresh, qboLoader, qboNote, byNewest, TAX_RATE, SECTIONS, INVOICE_SUBS, QUOTE_SUBS, METHOD_LABEL, decorate, statusOf, buildView, subCounts, actionsFor, FILTERS, checkAmount, filterRecords,
+  const pure = { fmtDList, qboOneOutcome, qboMergeOne, QBO_ONE_TEXT, colsDefault, colsClamp, COLS_KEY, LOCK, STALE_LOOK, editTitleHtml, editRailHtml, docLineHtml, custCardHtml, peopleHtml, memoHtml, memoKey, memoFields, memoFirstLine, custNameHtml, customerRef, railTopHtml, railMoneyHtml, canEditDue, dueEditHtml, checkDue, dueRows, canEditDate, dateEditHtml, checkDate, dateRows, driveNote, orderNoteHtml, noteKey, checkNote, noteRows, qboRefreshHtml, HIDE_CANCELLED_MS, ARCHIVE_DAYS, cancelGone, nextHideAt, keepSelection, groupOpen, openRows, menuItems, reviewSwitchHtml, timelineHtml, emailPayLink, PAY_TOKEN, CREDIT_FROM, creditDue, creditText, creditPill, giveCreditRows, takeCredit, moveCredits, lastGiven, editFlow, followUpRuns, followUpText, railActsHtml, SALES_SUBS, MISSING_FIELDS, documentUnchanged, nextSelection, custEditStart, custEditModel, custEditHtml, custSuggest, custPick, custTyped, PICK_LOCK, CUST_KEYS, customerPatch, customerChange, editOutcomeText, qboSavable, qboBulkList, qboPatch, qboOutcome, qboEndText, makeToast, qboMissingOf, qboWeekOf, qboWeekText, qboMissingRows, qboMissingLabel, QBO_MISSING_UI, txnBlock, qboSaveBar, runQboSave, qboAsOf, qboBar, runQboRefresh, qboLoader, qboNote, byNewest, TAX_RATE, SECTIONS, INVOICE_SUBS, QUOTE_SUBS, METHOD_LABEL, decorate, statusOf, buildView, subCounts, actionsFor, FILTERS, checkAmount, filterRecords,
     buildCustomerView, customerSource, customerBalance, newInvoiceTxn, historyFor, requestFromRecord, factsFromRequest: L.factsFromRequest, documentPages: L.documentPages, paymentRowsFor, addPayLink, helcimPickup, HELCIM_RECHECK_MS, loadUi, saveUi, placeOf, money, fmtD };
 
   // ------------------------------------------------------------------ page
@@ -1446,6 +1459,7 @@
       st.docKey = ''; // a document still being drawn must not land here
       $('note').innerHTML = '';
       if (st.memoEdit && (!c || st.memoEdit.id !== c.id)) st.memoEdit = null; // another customer: the open memo box closes
+      if (st.personAdd && (!c || st.personAdd.id !== c.id)) st.personAdd = null;
       if (!c) { $('paper').innerHTML = '<div class="empty">Pick a customer on the left.</div>'; $('rail').innerHTML = ''; return; }
       const bal = customerBalance(c), cr = creditOf(c.id), on = !!credits(), given = on ? lastGiven(st.payRows, c.id, ctx()) : null;
       const line = (label, value) => (value ? `<dt>${label}</dt><dd>${esc(value)}</dd>` : '');
@@ -1462,7 +1476,8 @@
       $('paper').innerHTML = `<div class="cust">
         <h2>${esc(c.company || c.name)}</h2>
         ${memoHtml(c, st.memoEdit, memoOn(), st.busy === 'memo')}
-        <dl class="cinfo">${line('Contact', c.company ? c.name : '')}${line('Phone', c.phone)}${line('Email', c.email)}${line('Address', c.addr)}</dl>
+        <dl class="cinfo">${(c.people || []).length > 1 ? '' : line('Contact', c.company ? c.name : '') + line('Phone', c.phone) + line('Email', c.email)}${line('Address', c.addr)}</dl>
+        ${peopleHtml(c, st.personAdd, st.busy === 'person')}
         <div class="cbal"><span class="pill ${bal.tone}">${esc(bal.text)}</span>${creditPill(cr)}<span class="muted">Counts invoices from 2026 on. Older open invoices are not added in.</span></div>
         <h3>${all.length ? `Records (${all.length})` : 'Records'}</h3>
         ${all.length ? `<div class="crecs">${recs}</div>` : '<div class="empty">No sales or quotes on file for this customer.</div>'}
@@ -1827,10 +1842,13 @@
         const out = await root.MPEEmailWindow.open({ ...prep, pages: prep.pages || (st.pages || []).slice(0, 1), key: r.txnId, heading: `Email ${KIND_LABEL[r.kind].toLowerCase()} ${r.number}`,
           cannotSend: prep.canSend ? '' : 'This app needs its update before it can send. The update installs by itself when the register is idle.',
           payLink: emailPayLink(r, url, canAdd, { plain: prep.message, token: tok && tok.message }, add),
+          people: emailPeople((customers().list.find(c => c.records.includes(r)) || {}).people),
           send: async f => { await documentUnchanged(host(), r); return host().sendEmail(r, prep, f); } });
         return out && out.sent ? `Sent to ${out.to}.` : '';
       });
     }
+    // The customer's people with an email, one entry per address (a comma-typed pair splits), for the To picks in the email window.
+    const emailPeople = people => (people || []).flatMap(p => s(p.email).split(/[,;\s]+/).filter(e => e.includes('@')).map(email => ({ name: p.name, email })));
     // Saved on this computer and not on the sheet yet, or parked for a look: shown as a pill on the record.
     const pendingIds = () => { const h = host(); return h && h.pendingTxnIds ? h.pendingTxnIds() : new Set(); };
     const parkedIds = () => { const h = host(); return h && h.parkedTxnIds ? h.parkedTxnIds() : new Set(); };
@@ -1920,6 +1938,9 @@
         if (k === 'memoEdit' && r) return memoOpen(r);
         if (k === 'memoSave') return memoSave();
         if (k === 'memoCancel') return memoCancel();
+        if (k === 'personAdd' && r) { st.personAdd = { id: r.id, name: '', phone: '', email: '', err: '' }; draw(); const n = $('ppName'); if (n) n.focus(); return; }
+        if (k === 'personCancel') { st.personAdd = null; return draw(); }
+        if (k === 'personSave' && r) return personSave(r);
         if (k === 'giveCredit' && r && credits()) return giveCredit(r.id, r.company || r.name);
         if (k === 'undoCredit' && r && el) return undoGiven(el.dataset.id, r.company || r.name);
         return;
@@ -1993,6 +2014,19 @@
         if (ed && st.memoEdit === ed) st.memoEdit = null;
         ui.sel = c.id;
         return ed ? (s(f.memo) ? 'Memo saved.' : 'Memo cleared.') : `Saved. ${s(f.company) || s(f.name)} is updated.`;
+      });
+    }
+    function personSave(c) {
+      const v = st.personAdd; if (!v || st.busy) return;
+      Object.assign(v, { name: s($('ppName').value), phone: s($('ppPhone').value), email: s($('ppEmail').value), err: '' });
+      if (!v.phone && !v.email) { v.err = 'Enter a phone or an email.'; return draw(); }
+      const f = { ...memoFields(c, c.memo), name: v.name, phone: v.phone, email: v.email };
+      if (!memoOn()) delete f.memo;
+      run('person', async () => {
+        try { await host().appendCustomerRows([L.buildCustomerRow(f, customerRef(c, f), Date.now())]); }
+        catch (e) { v.err = e && e.code === 'not_signed_in' ? 'Not signed in to Google. Nothing was saved.' : 'That did not go through. Nothing changed. Try again.'; return ''; }
+        st.personAdd = null; ui.sel = c.id;
+        return `Added ${v.name || v.email || v.phone} to ${c.company}.`;
       });
     }
     // The memo box on the customer card (memoHtml): open, save (only when the text changed), cancel.

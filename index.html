@@ -388,6 +388,9 @@ body.dark #counterView .cv-top #partsBtn { background: #3f8a55; border-color: #3
 .cust-input { font-size: 13px; font-family: inherit; padding: 5px 8px; border: 1px solid #d9dfd6; border-radius: 6px; background: #fff; color: #1a1a1a; flex: 1; min-width: 110px; text-transform: uppercase; }
 .cust-input:focus { outline: none; border-color: #999; box-shadow: 0 0 0 2px rgba(0,0,0,0.06); }
 .cust-input::placeholder { color: #bbb; text-transform: none; }
+/* A company with two or more named people (report dde9e85d): Contact gets an arrow; red until someone checks who it is. Never blocks print. */
+#custName.has-people { background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%236b736d'/%3E%3C/svg%3E") no-repeat right 10px center; padding-right: 26px; cursor: pointer; }
+#custName.cust-ask, #counterView #custPanel>#custName.cust-ask { background-color: #fdeceb; border-color: #e8a29b; }
 .cust-state { max-width: 52px; flex: none; }
 .cust-zip { max-width: 72px; flex: none; }
 .cust-city { min-width: 100px; }
@@ -1178,7 +1181,7 @@ addEventListener('keydown',e=>{if(e.key!=='.'||!e.ctrlKey||e.metaKey||e.altKey||
 
   <!-- Customer Fields (collapsed by default) -->
   <div class="cust-bar" id="custPanel">
-    <input class="cust-input" id="custName" placeholder="Customer name" autocomplete="off" oninput="custSuggest('name')" onkeydown="custDDKey(event)">
+    <input class="cust-input" id="custName" placeholder="Customer name" autocomplete="off" oninput="custSuggest('name')" onkeydown="custNameKey(event)" onclick="custPeopleOpen()">
     <input class="cust-input" id="custCompany" placeholder="Company" autocomplete="off" oninput="custSuggest('co')" onkeydown="custDDKey(event)">
     <input class="cust-input cust-street" id="custAddr" placeholder="Street address" autocomplete="off">
     <input class="cust-input cust-city" id="custCity" placeholder="City" autocomplete="off">
@@ -1369,7 +1372,7 @@ function mpeLoadLib(kind) {
   <script src="ledger-tab.js"></script>
   <script src="email-draft.js"></script>
   <script src="email-window.js"></script>
-  <script src="ledger-data.js?v=2026.12.07.2"></script>
+  <script src="ledger-data.js?v=2026.12.08.1"></script>
   <script src="ledger-host.js"></script>
   <script src="document-renderer.js"></script>
   <script src="shop-settings.js"></script>
@@ -1383,7 +1386,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.07.2';
+const POS_RELEASE = '2026.12.08.1';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -7967,6 +7970,7 @@ function fillTxnIntoPOS(t, convertTo = null) {
       .forEach((id,index) => setv(id,t.completedContact[index]));
   }
   document.getElementById('custPanel').dataset.customerRef=customerRefFor(currentCustomerRecord());
+  custPeopleSync();
   // Pre-size both views to fit all items (+1 spare) so we never rely on auto-add.
   const items = t.items || [];
   NUM_ROWS = Math.max(3, items.length + 1);
@@ -10475,6 +10479,7 @@ async function emailDoc() {
     const out = await window.MPEEmailWindow.open({
       key: 'reg:' + number, heading: `Email ${title.toLowerCase()} ${number}`, from: identity.email, accountEmail: identity.accountEmail || identity.email, signature: identity.signature || '', aliases: identity.aliases,
       to: (order.customer && order.customer.email) || '', subject: `${title} ${number} - Maui Power Equipment`,
+      people: (_custPeople || []).flatMap(p => String(p.email || '').split(/[,;\s]+/).filter(e => e.includes('@')).map(email => ({ name: p.name, email }))),
       message: buildEmailBody({ ...order, request: docRequest }, title, number, '', '').text, pages: [docHtml], attachment: number + '.pdf',
       cannotSend: canSend ? '' : 'This app needs its update before it can send. The update installs by itself when the register is idle.',
       send: async f => {
@@ -11470,6 +11475,7 @@ function restoreClearedScreen(lines) {
   if (!sc) return;
   custFields.forEach((id, n) => { const el = $one('#' + id); if (el) el.value = sc.customer[n] || ''; });
   if ($one('#custPanel')) $one('#custPanel').dataset.customerRef = sc.customerRef || '';
+  custPeopleSync();
   if ($one('#docPO')) $one('#docPO').value = sc.po || '';
   if ($one('#docReceivedBy')) $one('#docReceivedBy').value = sc.received || '';
   setDocType(sc.doc || 'receipt');
@@ -12244,14 +12250,27 @@ function custIndex() {
     if (c.ref.startsWith('k:')) aliases.set(c.ref.slice(2), c.ref);
   }
   _custIndex = [];
+  const rowsOf = new Map();   // ref -> this customer's rows, newest first: each one names one person (customerPeople)
   // Sheet order is append order: newest saved values override earlier rows and QBO.
   // The embedded list is an old export; once a verified QuickBooks list is here it only adds stale duplicates.
   for (const c of _custPending.slice().reverse().concat(_custSheet.slice().reverse(), _custQbo.length ? _custQbo : seed)) {
     const ref = c.ref || (c.id && String(c.id)) || aliases.get(key(c)) || 'k:' + key(c);
+    if (!rowsOf.has(ref)) rowsOf.set(ref, []);
+    rowsOf.get(ref).push({ name: c.nm || '', phone: c.ph || '', email: c.em || '' });
     if (seen.has(ref)) continue;
     seen.add(ref);
     _custIndex.push({ c: {...c, ref}, co: (c.co||'').toLowerCase(), nm: (c.nm||'').toLowerCase(), pd: c.pd||'',
       emn: (c.em||'').split('@')[0].toLowerCase().replace(/[^a-z0-9]/g,'') });
+  }
+  const L = window.MPELedgerData;
+  for (const e of _custIndex) {
+    const people = L.customerPeople(rowsOf.get(e.c.ref), e.c.co), named = L.namedPeople(people);
+    if (!e.c.co || people.length < 2) continue;
+    e.c.people = people;
+    const lead = named[0];   // the most recent named person fills Contact (the newest row may be an inbox)
+    if (lead) { e.c.nm = lead.name; e.c.ph = lead.phone; e.c.em = lead.email; }
+    e.nm = people.map(p => p.name.toLowerCase()).filter(Boolean).join(' | ');   // every person's name and phone finds the company
+    e.pd = people.map(p => _digits10(p.phone)).filter(Boolean).join(' ');
   }
   return _custIndex;
 }
@@ -12309,6 +12328,7 @@ function autofillCityStateFromZip() {
 }
 
 function custSuggest(kind) {
+  if (kind === 'name') custAsk(false);
   if (_regCredit && !_regCredit.locked) setRegCredit(null);   // a typed change to name, company or phone is another customer: the credit comes off
   let matches = [];
   if (kind === 'phone') {
@@ -12347,7 +12367,7 @@ function custSuggest(kind) {
 }
 function renderCustDD(list, anchor) {
   const dd = document.getElementById('custDD');
-  _custDDItems = list; _custDDActive = -1;
+  _custDDItems = list; _custDDActive = -1; _custDDMode = 'cust';
   if (!list.length) { dd.style.display = 'none'; dd.classList.remove('open'); dd.innerHTML = ''; return; }
   dd.innerHTML = list.map((c, i) => {
     const title = c.co || c.nm || '(no name)';
@@ -12363,7 +12383,13 @@ function renderCustDD(list, anchor) {
   dd.style.top = at && at !== dd && at.offsetParent === dd.offsetParent && at.closest('#custPanel') ? (at.offsetTop + at.offsetHeight + 2) + 'px' : '';
 }
 function custPick(i) {
-  const c = _custDDItems[i]; if (!c) return;
+  if (_custDDMode === 'people') { custPersonPick(i); return; }
+  let c = _custDDItems[i]; if (!c) return;
+  // A company with several people: the person whose name or phone was typed, else the most recent one, shown red to check.
+  const people = c.people || [], named = people.filter(p => p.name);
+  const tn = (document.getElementById('custName')?.value || '').trim().toLowerCase(), tp = _digits10(document.getElementById('custPhone')?.value);
+  const typed = (tn.length >= 2 && named.find(p => p.name.toLowerCase().includes(tn))) || (tp.length >= CUST_MIN_PHONE && people.find(p => _digits10(p.phone).includes(tp)));
+  if (typed) c = { ...c, nm: typed.name, ph: typed.phone, em: typed.email };
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
   const typedName = (document.getElementById('custName')?.value || '').trim();
   // A real human contact on the record = nm that differs from the company.
@@ -12383,7 +12409,39 @@ function custPick(i) {
   set('custPhone', c.ph); set('custEmail', c.em);
   document.getElementById('custPanel').dataset.customerRef = c.ref || c.id || '';
   closeCustDD();
+  _custPeople = people.length > 1 ? people : null;
+  document.getElementById('custName')?.classList.toggle('has-people', !!_custPeople);
+  custAsk(!typed && named.length >= 2);   // never for one person plus an inbox
   void regCreditLookup(c);
+}
+// Contact's people list (report dde9e85d). _custPeople: the picked company's people when it has more than one.
+var _custPeople = null, _custDDMode = 'cust';   // var: a sale restored at load may run custPeopleSync before this line
+// A sale loaded or a tab switched to: the arrow follows the customer on it (no red: it was already chosen).
+function custPeopleSync() {
+  const ref = document.getElementById('custPanel')?.dataset.customerRef || '', e = ref && custIndex().find(x => x.c.ref === ref);
+  _custPeople = (e && e.c.people) || null;
+  document.getElementById('custName')?.classList.toggle('has-people', !!_custPeople);
+  custAsk(false);
+}
+function custAsk(on) { document.getElementById('custName')?.classList.toggle('cust-ask', !!on); }
+function custPeopleOpen() {
+  const dd = document.getElementById('custDD'), at = document.getElementById('custName');
+  if (!_custPeople || !dd || dd.style.display === 'block') return;
+  renderCustDD(_custPeople.map(p => ({ co: p.name || 'No name (inbox)', nm: '', em: p.email, ph: p.phone, _p: p })), at);
+  _custDDMode = 'people';
+  const cur = (at.value || '').trim().toLowerCase();
+  _custDDActive = _custPeople.findIndex(p => p.name && p.name.toLowerCase() === cur);
+  custDDHi();
+}
+function custPersonPick(i) {
+  const p = _custDDItems[i]?._p; if (!p) return;
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+  set('custName', p.name); set('custPhone', p.phone); set('custEmail', p.email);
+  closeCustDD(); custAsk(false);
+}
+function custNameKey(e) {
+  if (e.key === 'ArrowDown' && document.getElementById('custDD').style.display !== 'block' && _custPeople) { e.preventDefault(); custPeopleOpen(); return; }
+  custDDKey(e);
 }
 function custDDKey(e) {
   const dd = document.getElementById('custDD');
@@ -12592,6 +12650,7 @@ async function syncCustomersFromSheet(){
 }
 function clearCustFields() {
   document.getElementById('custPanel').dataset.customerRef='';
+  _custPeople = null; custAsk(false); document.getElementById('custName')?.classList.remove('has-people');
   setRegCredit(null);
   custFields.forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   const po = document.getElementById('docPO'); if (po) po.value = '';   // the PO number belongs to one sale, like the customer
@@ -13181,7 +13240,7 @@ const oldClear=clearAll;clearAll=function(){const result=oldClear();if(result!==
 // retain detached canonical rows per tab; switching never saves/clears a sale.
 const browserTabs=new Map();let activeTab=1,nextTab=2;
 function snapshotTab(){return{rows:[...tbody.childNodes],mobile:[...q('#mobileRows').childNodes],count:NUM_ROWS,customer:custFields.map(id=>q('#'+id)?.value||''),customerRef:q('#custPanel').dataset.customerRef||'',po:q('#docPO')?.value||'',received:q('#docReceivedBy')?.value||'',receivedUnknown:receivedByUnknown,doc:_docType,toggles:['signatureBtn','salesViewBtn','cardFeeBtn'].map(id=>q('#'+id).classList.contains('active')),pendingDate:_pendingTxnDate,saleDay:_saleDay,pendingNumber:_pendingDocNumber,entry:q('#cvEntry').value,txn:_currentTxnId,date:_currentTxnDate,number:_currentDocNumber,reprint:_reprintSource,quote:_quoteSource,baseline:_historyContentBaseline,cleared:_clearedSale,stock:cartStockSession,tender:readTenderSelection(),scanIssues:new Map(scanIssues),presell:q('#presellChk').checked,credit:_regCredit,deposit:_regDeposit};}
-function activateTab(id){ledgerTab?.hide();commitFocused();_undoOfferAt=0;_regDone.length=_regRedo.length=0;browserTabs.set(activeTab,snapshotTab());activeTab=id;const s=browserTabs.get(id);if(s){NUM_ROWS=s.count;tbody.replaceChildren(...s.rows);q('#mobileRows').replaceChildren(...s.mobile);custFields.forEach((key,n)=>q('#'+key).value=s.customer[n]);q('#custPanel').dataset.customerRef=s.customerRef||'';q('#docPO').value=s.po||'';q('#docReceivedBy').value=s.received||'';receivedByUnknown=!!s.receivedUnknown;_pendingTxnDate=s.pendingDate;_saleDay=saleDayOk(s.saleDay)?s.saleDay:'';_pendingDocNumber=s.pendingNumber;_currentTxnId=s.txn;_currentTxnDate=s.date;_currentDocNumber=s.number;_reprintSource=s.reprint;_quoteSource=s.quote;_historyContentBaseline=s.baseline;_clearedSale=s.cleared;cartStockSession=s.stock;const tt=q('#tenderType'),tr=q('#tenderReference');if(tt)tt.value=s.tender.type;if(tr)tr.value=s.tender.reference||'';scanIssues.clear();s.scanIssues.forEach((v,k)=>scanIssues.set(k,v));['signatureBtn','salesViewBtn','cardFeeBtn'].forEach((key,n)=>q('#'+key).classList.toggle('active',s.toggles[n]));_regCredit=s.credit||null;_regDeposit=s.deposit||newRegDeposit();setDocType(s.doc==='internal'?'receipt':s.doc);q('#presellChk').checked=s.presell;}else{NUM_ROWS=DEFAULT_ROWS;buildRows();buildMobileRows();clearCustFields();_saleDay='';_regDeposit=newRegDeposit();_pendingTxnDate=null;_pendingDocNumber=null;_currentTxnId=null;_currentTxnDate=null;_currentDocNumber=null;_reprintSource=null;_quoteSource=null;_historyContentBaseline=null;_clearedSale=null;cartStockSession=null;scanIssues.clear();resetTenderUi();setDocType('receipt');['signatureBtn','salesViewBtn','cardFeeBtn'].forEach(key=>q('#'+key).classList.remove('active'));q('#presellChk').checked=false;}orderMode='amount';orderTiming='before';orderRequested=0;lastIds=null;lastCount=0;hideSearch();q('#cvEntry').value=s?.entry||'';updateSummary();qa('.cv-tab').forEach(b=>b.classList.toggle('active',+b.dataset.cvTab===id));}
+function activateTab(id){ledgerTab?.hide();commitFocused();_undoOfferAt=0;_regDone.length=_regRedo.length=0;browserTabs.set(activeTab,snapshotTab());activeTab=id;const s=browserTabs.get(id);if(s){NUM_ROWS=s.count;tbody.replaceChildren(...s.rows);q('#mobileRows').replaceChildren(...s.mobile);custFields.forEach((key,n)=>q('#'+key).value=s.customer[n]);q('#custPanel').dataset.customerRef=s.customerRef||'';custPeopleSync();q('#docPO').value=s.po||'';q('#docReceivedBy').value=s.received||'';receivedByUnknown=!!s.receivedUnknown;_pendingTxnDate=s.pendingDate;_saleDay=saleDayOk(s.saleDay)?s.saleDay:'';_pendingDocNumber=s.pendingNumber;_currentTxnId=s.txn;_currentTxnDate=s.date;_currentDocNumber=s.number;_reprintSource=s.reprint;_quoteSource=s.quote;_historyContentBaseline=s.baseline;_clearedSale=s.cleared;cartStockSession=s.stock;const tt=q('#tenderType'),tr=q('#tenderReference');if(tt)tt.value=s.tender.type;if(tr)tr.value=s.tender.reference||'';scanIssues.clear();s.scanIssues.forEach((v,k)=>scanIssues.set(k,v));['signatureBtn','salesViewBtn','cardFeeBtn'].forEach((key,n)=>q('#'+key).classList.toggle('active',s.toggles[n]));_regCredit=s.credit||null;_regDeposit=s.deposit||newRegDeposit();setDocType(s.doc==='internal'?'receipt':s.doc);q('#presellChk').checked=s.presell;}else{NUM_ROWS=DEFAULT_ROWS;buildRows();buildMobileRows();clearCustFields();_saleDay='';_regDeposit=newRegDeposit();_pendingTxnDate=null;_pendingDocNumber=null;_currentTxnId=null;_currentTxnDate=null;_currentDocNumber=null;_reprintSource=null;_quoteSource=null;_historyContentBaseline=null;_clearedSale=null;cartStockSession=null;scanIssues.clear();resetTenderUi();setDocType('receipt');['signatureBtn','salesViewBtn','cardFeeBtn'].forEach(key=>q('#'+key).classList.remove('active'));q('#presellChk').checked=false;}orderMode='amount';orderTiming='before';orderRequested=0;lastIds=null;lastCount=0;hideSearch();q('#cvEntry').value=s?.entry||'';updateSummary();qa('.cv-tab').forEach(b=>b.classList.toggle('active',+b.dataset.cvTab===id));}
 function closeBrowserTab(id){
  const state=id===activeTab?snapshotTab():browserTabs.get(id);
  const hasContent=state&&(state.rows.some(row=>row.nodeType===1&&(row.querySelector('.part-input')?.value.trim()||row.querySelector('.note-desc-input,.discount-desc-input')?.value.trim()))||state.customer.some(Boolean)||state.entry.trim());
