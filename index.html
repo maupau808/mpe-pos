@@ -1372,7 +1372,7 @@ function mpeLoadLib(kind) {
   <script src="ledger-tab.js"></script>
   <script src="email-draft.js"></script>
   <script src="email-window.js"></script>
-  <script src="ledger-data.js?v=2026.12.08.1"></script>
+  <script src="ledger-data.js?v=2026.12.08.2"></script>
   <script src="ledger-host.js"></script>
   <script src="document-renderer.js"></script>
   <script src="shop-settings.js"></script>
@@ -1386,7 +1386,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.08.1';
+const POS_RELEASE = '2026.12.08.2';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -12257,7 +12257,7 @@ function custIndex() {
     const ref = c.ref || (c.id && String(c.id)) || aliases.get(key(c)) || 'k:' + key(c);
     if (!rowsOf.has(ref)) rowsOf.set(ref, []);
     rowsOf.get(ref).push({ name: c.nm || '', phone: c.ph || '', email: c.em || '' });
-    if (seen.has(ref)) continue;
+    if (seen.has(ref) || window.MPELedgerData.personGone(c.nm)) continue;   // a person-removal row never fills the customer
     seen.add(ref);
     _custIndex.push({ c: {...c, ref}, co: (c.co||'').toLowerCase(), nm: (c.nm||'').toLowerCase(), pd: c.pd||'',
       emn: (c.em||'').split('@')[0].toLowerCase().replace(/[^a-z0-9]/g,'') });
@@ -12265,10 +12265,11 @@ function custIndex() {
   const L = window.MPELedgerData;
   for (const e of _custIndex) {
     const people = L.customerPeople(rowsOf.get(e.c.ref), e.c.co), named = L.namedPeople(people);
-    if (!e.c.co || people.length < 2) continue;
-    e.c.people = people;
-    const lead = named[0];   // the most recent named person fills Contact (the newest row may be an inbox)
+    if (!e.c.co) continue;
+    const lead = named[0];   // the most recent named person fills Contact (the newest row may be an inbox or a removed person)
     if (lead) { e.c.nm = lead.name; e.c.ph = lead.phone; e.c.em = lead.email; }
+    if (people.length < 2) continue;
+    e.c.people = people;
     e.nm = people.map(p => p.name.toLowerCase()).filter(Boolean).join(' | ');   // every person's name and phone finds the company
     e.pd = people.map(p => _digits10(p.phone)).filter(Boolean).join(' ');
   }

@@ -876,9 +876,14 @@
   }
   // People on a company (report dde9e85d): one line per person or inbox, newest first, and the Add person form. Adding one appends
   // ONE Customers row (the customer's own fields, that person's name / phone / email), the same save as Edit.
-  function peopleHtml(c, add, busy) {
-    const people = c.people || [], v = add && add.id === c.id ? add : null;
-    const row = p => `<div class="pp"><span class="ppn${p.name ? '' : ' muted'}">${esc(p.name || 'Inbox (no name)')}</span><span class="num">${esc(p.phone || '')}</span><span>${esc(p.email || '')}</span></div>`;
+  // del: the person whose Remove was pressed { id, i } (asks once, inline). Removing appends one row whose Contact is
+  // '(removed) <name>' (L.personGone): the list drops them, and a later sale with that name adds them back.
+  function peopleHtml(c, add, busy, del) {
+    const people = c.people || [], v = add && add.id === c.id ? add : null, d = del && del.id === c.id ? del.i : -1;
+    const rm = (p, i) => !c.company ? '' : i === d
+      ? `<span class="pprm"><button class="btn sm" data-act="personDel" data-i="${i}"${busy ? ' disabled' : ''}>${busy ? 'Removing…' : 'Remove'}</button><button class="btn quiet sm" data-act="personKeep"${busy ? ' disabled' : ''}>Keep</button></span>`
+      : `<span class="pprm"><button class="btn quiet sm" data-act="personAsk" data-i="${i}" title="Remove ${esc(p.name || 'this inbox')}">Remove</button></span>`;
+    const row = (p, i) => `<div class="pp"><span class="ppn${p.name ? '' : ' muted'}">${esc(p.name || 'Inbox (no name)')}</span><span class="num">${esc(p.phone || '')}</span><span>${esc(p.email || '')}</span>${rm(p, i)}</div>`;
     const list = people.length > 1 ? `<h3>People (${people.length})</h3><div class="ppl">${people.map(row).join('')}</div>` : '';
     if (!c.company) return list;
     if (!v) return list + `<button class="btn quiet sm ppadd" data-act="personAdd">+ Add person or inbox</button>`;
@@ -1460,6 +1465,7 @@
       $('note').innerHTML = '';
       if (st.memoEdit && (!c || st.memoEdit.id !== c.id)) st.memoEdit = null; // another customer: the open memo box closes
       if (st.personAdd && (!c || st.personAdd.id !== c.id)) st.personAdd = null;
+      if (st.personDel && (!c || st.personDel.id !== c.id)) st.personDel = null;
       if (!c) { $('paper').innerHTML = '<div class="empty">Pick a customer on the left.</div>'; $('rail').innerHTML = ''; return; }
       const bal = customerBalance(c), cr = creditOf(c.id), on = !!credits(), given = on ? lastGiven(st.payRows, c.id, ctx()) : null;
       const line = (label, value) => (value ? `<dt>${label}</dt><dd>${esc(value)}</dd>` : '');
@@ -1477,7 +1483,7 @@
         <h2>${esc(c.company || c.name)}</h2>
         ${memoHtml(c, st.memoEdit, memoOn(), st.busy === 'memo')}
         <dl class="cinfo">${(c.people || []).length > 1 ? '' : line('Contact', c.company ? c.name : '') + line('Phone', c.phone) + line('Email', c.email)}${line('Address', c.addr)}</dl>
-        ${peopleHtml(c, st.personAdd, st.busy === 'person')}
+        ${peopleHtml(c, st.personAdd, st.busy === 'person', st.personDel)}
         <div class="cbal"><span class="pill ${bal.tone}">${esc(bal.text)}</span>${creditPill(cr)}<span class="muted">Counts invoices from 2026 on. Older open invoices are not added in.</span></div>
         <h3>${all.length ? `Records (${all.length})` : 'Records'}</h3>
         ${all.length ? `<div class="crecs">${recs}</div>` : '<div class="empty">No sales or quotes on file for this customer.</div>'}
@@ -1941,6 +1947,9 @@
         if (k === 'personAdd' && r) { st.personAdd = { id: r.id, name: '', phone: '', email: '', err: '' }; draw(); const n = $('ppName'); if (n) n.focus(); return; }
         if (k === 'personCancel') { st.personAdd = null; return draw(); }
         if (k === 'personSave' && r) return personSave(r);
+        if (k === 'personAsk' && r && el) { st.personDel = { id: r.id, i: +el.dataset.i }; return draw(); }
+        if (k === 'personKeep') { st.personDel = null; return draw(); }
+        if (k === 'personDel' && r && el) return personDel(r, +el.dataset.i);
         if (k === 'giveCredit' && r && credits()) return giveCredit(r.id, r.company || r.name);
         if (k === 'undoCredit' && r && el) return undoGiven(el.dataset.id, r.company || r.name);
         return;
@@ -2027,6 +2036,17 @@
         catch (e) { v.err = e && e.code === 'not_signed_in' ? 'Not signed in to Google. Nothing was saved.' : 'That did not go through. Nothing changed. Try again.'; return ''; }
         st.personAdd = null; ui.sel = c.id;
         return `Added ${v.name || v.email || v.phone} to ${c.company}.`;
+      });
+    }
+    function personDel(c, i) {
+      const p = (c.people || [])[i]; if (!p || st.busy) return;
+      const f = { ...memoFields(c, c.memo), name: (L.PERSON_GONE + ' ' + p.name).trim(), phone: p.phone, email: p.email };
+      if (!memoOn()) delete f.memo;
+      run('person', async () => {
+        st.personDel = null;
+        await host().appendCustomerRows([L.buildCustomerRow(f, customerRef(c, f), Date.now())]);
+        ui.sel = c.id;
+        return `Removed ${p.name || p.email || p.phone} from ${c.company}.`;
       });
     }
     // The memo box on the customer card (memoHtml): open, save (only when the text changed), cancel.

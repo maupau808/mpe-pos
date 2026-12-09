@@ -872,16 +872,23 @@
   // with a new name typed over the autofilled one adds that person. Same name (any case) = same person, the newest phone and email
   // win. A row whose name is blank or the company is an inbox (AP), kept only when its phone or email is not already a named
   // person's. Comma-typed emails stay with their row. named(people) counts real people: inboxes never count.
+  // A row whose Contact starts with PERSON_GONE removes that person (or inbox, by its phone and email) from the list; a newer row
+  // with the same name brings them back. Such a row never names or fills the customer (personGone).
+  const PERSON_GONE = '(removed)';
+  const personGone = name => s(name).toLowerCase().startsWith(PERSON_GONE);
   function customerPeople(rows, company) {
     const co = s(company).toLowerCase(), out = [], seen = new Map();
     const dig = v => s(v).replace(/\D/g, '');
     for (const r of rows || []) {
       let name = s(r && r.name);
+      const gone = personGone(name);
+      if (gone) name = s(name.slice(PERSON_GONE.length));
       if (name.toLowerCase() === co) name = '';
       const phone = s(r && r.phone), email = s(r && r.email);
       if (!name && !phone && !email) continue;
       const id = name ? 'n:' + name.toLowerCase() : 'x:' + dig(phone) + '|' + email.toLowerCase();
       if (seen.has(id)) continue;
+      if (gone) { seen.set(id, null); continue; }
       const p = { name, phone, email };
       seen.set(id, p); out.push(p);
     }
@@ -940,7 +947,7 @@
         if (r.source !== 'qbo' && r.qboBuyer) { buyer = buyer || r.qboBuyer; continue; } // its own contact is the placeholder: never names a customer
         if (!seen || (r.date || '') > (seen.date || '')) seen = r;
       }
-      const row = g.rows.length ? g.rows.reduce(newerRow) : null;
+      const real = g.rows.filter(x => !personGone(x.name)), row = real.length ? real.reduce(newerRow) : null; // a removal row never fills the customer
       for (const r of g.rows) if (r.added > last) last = r.added;
       const q = g.q;
       const memoRows = g.rows.filter(x => x.memo !== null), memo = memoRows.length ? memoRows.reduce(newerRow).memo : '';
@@ -1134,5 +1141,5 @@
     return !txn || cents(money(txn[12])) !== cents(r.total);
   }
   return { CREDIT_LABELS, creditKey, resolveCredit, creditBalances, creditCap, undoCredit, autoCreditRow, creditUseRow, pendingCreditMoves, refundDue, editMoney, payLinkStale, missingInfo, emailedChangedSince, isPlaceholderBuyer, transactionRowsFingerprint, transactionRowsMatch, transactionBlockEnd, transactionRowsForOrder, DATE_MIN, dateOk, NET_DAYS, SOON_DAYS, METHODS, PAYMENT_COLUMNS, parseTransactions, parsePayments, parseMarks, cancelledIds, buildMarkRow, orderNoteText, buildPaymentRow, helcimPaymentRows,
-    buildVoidRow, beforeNote, undoRows, splitOrderDiscount, honoluluToday, factsFromRequest, documentPages, storeCreditNote, qboRecords, mergeQbo, qboEnteredThrough, qboWeek, qboMissing, COUNT_FROM, CUSTOMER_COLUMNS, MEMO_NONE, customerKey, customerPeople, namedPeople, buildCustomerRow, parseCustomerRows, buildCustomers, livePayments, derive, filter, owedSummary, search, create };
+    buildVoidRow, beforeNote, undoRows, splitOrderDiscount, honoluluToday, factsFromRequest, documentPages, storeCreditNote, qboRecords, mergeQbo, qboEnteredThrough, qboWeek, qboMissing, COUNT_FROM, CUSTOMER_COLUMNS, MEMO_NONE, customerKey, customerPeople, namedPeople, personGone, PERSON_GONE, buildCustomerRow, parseCustomerRows, buildCustomers, livePayments, derive, filter, owedSummary, search, create };
 });

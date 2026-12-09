@@ -232,6 +232,7 @@ dialog form{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .ppl{border-top:1px solid var(--line-2)}
 .pp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr) minmax(0,1.3fr);gap:10px;padding:7px 6px;border-bottom:1px solid var(--line-2);font-size:14px}
 .pp>span{min-width:0;overflow-wrap:anywhere}.ppn{font-weight:600}
+.pp:has(.pprm){grid-template-columns:minmax(0,1fr) minmax(0,.8fr) minmax(0,1.3fr) auto}.pprm{display:flex;gap:4px;justify-content:flex-end}
 .ppadd{margin-top:8px}
 .ppform{display:grid;grid-template-columns:1.2fr .8fr 1.2fr auto auto;gap:6px;margin-top:8px;align-items:center}
 .ppform input{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:5px;min-width:0}
@@ -331,7 +332,7 @@ body.dragging{cursor:col-resize;user-select:none}
 .rq-sw:disabled{cursor:default;color:var(--ink-3)}.rq-sw:disabled i{opacity:.55}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
-<script src="ledger-data.js?v=2026.12.08.1"></script>
+<script src="ledger-data.js?v=2026.12.08.2"></script>
 <script src="shop-settings.js"></script>
 <!-- document-renderer.js is a byte-for-byte copy of POSDesktop/src/document-renderer.js (test_document_renderer_copy.cjs). -->
 <script>var module = { exports: {} };</script>
