@@ -264,7 +264,10 @@ function renderOfficialHtml(template, facts, extras, settings, copy) {
   const rows = [];
   for (const line of printable) {
     if (line.kind === 'note') {   // notes print where they sit in the sale (Trevor, D16)
-      rows.push(fill(`${style}.row.note`, { text: escape(line.description) }));
+      // A top-added note stands alone (centered, its own ruled row; Trevor, 2026-12-10); an attached one keeps the hook under its item. A template
+      // cached before the .free pieces existed has none, so a standing-alone note falls back to the hook piece rather than print blank.
+      const noteName = line.free && pieces.has(`${style}.row.free`) ? `${style}.row.free` : `${style}.row.note`;
+      rows.push(fill(noteName, { text: escape(line.description) }));
       continue;
     }
     const serials = line.serials.length ? escape(line.serials.join(', ').toUpperCase()) : '';

@@ -101,7 +101,7 @@
       customer.billing_address = { lines: [...a.lines], city: a.city || '', region: a.region || '', postal_code: a.postal_code || '', country: a.country || '' };
     } else customer.address = c.address || '';
     const lines = q.lines.map(l => {
-      if (l.kind === 'note') return { kind: 'note', description: l.description || '' };
+      if (l.kind === 'note') return { kind: 'note', description: l.description || '', ...(l.free ? { free: true } : {}) };
       const make = s(l.make);
       return { kind: 'item', part_number: l.part_number || '', ...(make ? { make } : {}), description: l.description || '', quantity: l.quantity,
         serials: [...l.serials], unit_amount: l.unit_amount, line_total: l.line_total,
@@ -285,10 +285,28 @@
         // W warranty unit / O editable custom line / F typed free-entry line. A part line always writes a cost ($0.00 when none); a blank Q is an old row.
         item.cost != null && item.cost !== '' && Number.isFinite(Number(item.cost)) ? '$' + Number(item.cost).toFixed(2) : '',
         String(item.make || '').trim(),
-        (item.warranty ? 'W' : '') + (item.isOther ? 'O' : '') + (item.freeEntry ? 'F' : '')]);
+        (item.warranty ? 'W' : '') + (item.isOther ? 'O' : '') + (item.freeEntry ? 'F' : '') + (item.pn === 'Note' ? ({ under: 'U', free: 'N' }[noteKindOf(item)] || '') : '')]);
     }
 
     return rows;
+  }
+
+  // Two kinds of note line (Trevor, 2026-12-10, reports 7695d26d, a58e4aeb). Saved in Transactions S: U = made with a line's "+ Note below"
+  // (hangs off the item above), N = made with the top "Add note" (stands alone). An old note has neither; it hangs off the item above
+  // when there is one. A note with no item above it always stands alone. Register and History both ask these two functions.
+  function noteKindOf(item) {
+    if (item.noteKind) return item.noteKind;
+    const f = String(item.flags || '').toUpperCase();
+    return f.includes('U') ? 'under' : f.includes('N') ? 'free' : '';
+  }
+  function freeNotes(items) { // the set of note items that stand alone, in an ordered list of lines (a real item is any line but a note)
+    const out = new Set();
+    let item = false;
+    for (const it of items) {
+      if (it.pn !== 'Note') item = true;
+      else if (noteKindOf(it) === 'free' || !item) out.add(it);
+    }
+    return out;
   }
 
   // ---- Payments ----
@@ -1140,6 +1158,6 @@
     const txn = (after[0].rows || []).find(row => s(row && row[0]).toUpperCase() === 'TXN');
     return !txn || cents(money(txn[12])) !== cents(r.total);
   }
-  return { CREDIT_LABELS, creditKey, resolveCredit, creditBalances, creditCap, undoCredit, autoCreditRow, creditUseRow, pendingCreditMoves, refundDue, editMoney, payLinkStale, missingInfo, emailedChangedSince, isPlaceholderBuyer, transactionRowsFingerprint, transactionRowsMatch, transactionBlockEnd, transactionRowsForOrder, DATE_MIN, dateOk, NET_DAYS, SOON_DAYS, METHODS, PAYMENT_COLUMNS, parseTransactions, parsePayments, parseMarks, cancelledIds, buildMarkRow, orderNoteText, buildPaymentRow, helcimPaymentRows,
+  return { CREDIT_LABELS, creditKey, resolveCredit, creditBalances, creditCap, undoCredit, autoCreditRow, creditUseRow, pendingCreditMoves, refundDue, editMoney, payLinkStale, missingInfo, emailedChangedSince, isPlaceholderBuyer, transactionRowsFingerprint, transactionRowsMatch, transactionBlockEnd, transactionRowsForOrder, noteKindOf, freeNotes, DATE_MIN, dateOk, NET_DAYS, SOON_DAYS, METHODS, PAYMENT_COLUMNS, parseTransactions, parsePayments, parseMarks, cancelledIds, buildMarkRow, orderNoteText, buildPaymentRow, helcimPaymentRows,
     buildVoidRow, beforeNote, undoRows, splitOrderDiscount, honoluluToday, factsFromRequest, documentPages, storeCreditNote, qboRecords, mergeQbo, qboEnteredThrough, qboWeek, qboMissing, COUNT_FROM, CUSTOMER_COLUMNS, MEMO_NONE, customerKey, customerPeople, namedPeople, personGone, PERSON_GONE, buildCustomerRow, parseCustomerRows, buildCustomers, livePayments, derive, filter, owedSummary, search, create };
 });

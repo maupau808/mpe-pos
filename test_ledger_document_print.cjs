@@ -276,3 +276,40 @@ test('Pay link: History pages offer the link in the invoice footer only when the
   assert.ok(!page(request).includes('pay via the link'));
   assert.ok(page({ ...request, pay_link: true }).includes('Please either pay via the link (surcharge added for credit cards) or send a check made payable to:'));
 });
+
+// Two kinds of note (Trevor, 2026-12-10, reports 7695d26d and a58e4aeb): the top Add note stands alone (centered, its own ruled row);
+// Note below hangs off the item above it (the hook). Old notes (no kind) hang off an item above them, else stand alone.
+test('Add note stands alone, Note below hangs off its item: request, History request, and both document styles', () => {
+  const R = require('./document-renderer.js'), L = require('./ledger-data.js');
+  const text = fs.readFileSync(path.join(__dirname, 'document-template.html'), 'utf8');
+  const item = (pn, extra = {}) => ({ pn, desc: pn, qty: 1, ea: 10, sub: 10, sn: [], ...extra });
+  const note = (desc, noteKind) => ({ pn: 'Note', desc, qty: 1, ea: 0, sub: 0, ...(noteKind ? { noteKind } : {}) });
+  const order = { customer: { name: 'TEST' }, toggles: {}, items: [note('TOP', 'free'), item('A1'), note('UNDER', 'under'), note('OLD'), note('FREE BELOW AN ITEM', 'free'), item('B2')] };
+  const request = plain(build('quote', { order, number: 'Q21001', date: '2026-12-10T20:00:00Z' }));
+  assert.deepEqual(request.lines.filter(l => l.kind === 'note').map(l => [l.description, !!l.free]), [['TOP', true], ['UNDER', false], ['OLD', false], ['FREE BELOW AN ITEM', true]]);
+  // a flagged-attached note with no item above it stands alone; so does an old note with only notes above it
+  assert.deepEqual([...L.freeNotes([note('a', 'under'), note('b'), item('X'), note('c', 'under')])].map(n => n.desc), ['a', 'b']);
+  // History: the saved flags decide (U / N), an old row has none
+  const rows = L.transactionRowsForOrder({ txnId: 'T1', date: new Date(2026, 11, 10).toISOString(), docType: 'quote', docNumber: 'Q1', customer: {}, items: order.items }, 'T1', new Date(2026, 11, 10));
+  assert.deepEqual(rows.filter(r => r[0] === 'item').map(r => r[18]), ['N', '', 'U', '', 'N', '']);
+  const parsed = L.parseTransactions(rows.map(r => r.map(v => (v == null ? '' : String(v)))))[0];
+  assert.deepEqual(parsed.items.map(i => i.pn === 'Note' ? (L.noteKindOf(i) || 'old') : '-'), ['free', '-', 'under', 'old', 'free', '-']);
+  const html = (lines, settings = {}, tpl = text) => {
+    const facts = L.factsFromRequest({ ...request, lines: plain(lines) });
+    return R.renderOfficialHtml(R.parseTemplate(tpl), facts, {}, { ...R.DEFAULT_SETTINGS, ...settings });
+  };
+  const rowOf = (h, cls, word) => new RegExp(`<tr class="${cls}">(?:<td></td>)?<td colspan="\\d"[^>]*>${word}</td></tr>`).test(h);
+  const c = html(request.lines);
+  assert.ok(rowOf(c, 'nf', 'TOP') && rowOf(c, 'nf', 'FREE BELOW AN ITEM'), 'counter: top notes are centered rows of their own');
+  assert.ok(rowOf(c, 'nt', 'UNDER') && rowOf(c, 'nt', 'OLD') && !rowOf(c, 'nt', 'TOP'), 'counter: attached notes keep the hook row');
+  assert.match(text, /<tr class="nf"><td colspan="5" style="text-align:center/);
+  const k = html(request.lines, { style: 'clean' });
+  assert.ok(rowOf(k, 'note free', 'TOP') && rowOf(k, 'note', 'UNDER') && !rowOf(k, 'note free', 'UNDER'), 'clean style tells them apart too');
+  // An older cached template (no .row.free pieces) prints the standing-alone note as before, never blank; so does a request an older app dropped `free` from.
+  const oldText = text.replace(/<template data-name="(counter|clean)\.row\.free">[\s\S]*?<\/template>\n/g, '');
+  assert.equal(R.parseTemplate(oldText).has('counter.row.free'), false);
+  assert.ok(rowOf(html(request.lines, {}, oldText), 'nt', 'TOP'));
+  assert.ok(rowOf(html(request.lines, { style: 'clean' }, oldText), 'note', 'TOP'));
+  assert.ok(rowOf(html(request.lines.map(({ free, ...l }) => l)), 'nt', 'TOP'), 'no flag: the hook row it always had');
+  assert.match(text, /<template data-name="counter\.row\.note">\n<tr class="nt"><td><\/td><td colspan="4">\{\{text\}\}<\/td><\/tr>/, 'the old piece is unchanged, so an old renderer prints notes as it did');
+});

@@ -372,6 +372,7 @@
   function requestFromRecord(rec, opts) {
     const r = rec.kind === 'quote' ? rec : withDeposit(rec); // a quote's deposit prints in the totals (deposit below), not as a note
     const split = L.splitOrderDiscount(r.items.filter(i => i.pn !== 'Note'));   // after-tax order discount: out of the lines and the taxable subtotal
+    const free = L.freeNotes(r.items);   // top-added notes (and any note with no item above it) stand alone on the document
     const subtotal = split.items.reduce((a, i) => a + i.sub, 0);
     const tax = isQbo(r) ? r.tax : subtotal * TAX_RATE; // QuickBooks states its own tax and has no card fee
     const cardFee = cardFeeOf(r);
@@ -392,7 +393,7 @@
       dueDate: r.kind === 'invoice' ? (r.dueDate || null) : null,
       customer: { name: r.name, company: r.company, phone: r.phone, email: r.email, ...billing },
       lines: r.items.filter(i => !split.rows.includes(i)).map(i => (i.pn === 'Note'
-        ? { kind: 'note', description: i.desc }
+        ? { kind: 'note', description: i.desc, ...(free.has(i) ? { free: true } : {}) }
         : { kind: 'item', part_number: i.pn, make: '', description: i.desc, quantity: s(i.qty) || '1', serials: i.serials.filter(x => !s(i.desc).toUpperCase().includes(x)), // QuickBooks already prints S/N in the description
           original_unit_amount: m2(i.off ? i.origEa : i.ea), discount_amount: m2(i.off || 0), unit_amount: m2(i.ea), line_total: m2(i.sub) })),
       totals: { subtotal: m2(subtotal), card_fee: m2(cardFee), tax: m2(tax),
