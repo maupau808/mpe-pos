@@ -79,7 +79,7 @@ test('an invoice and a quote print from the sale screen with the new L/Q numbers
   assert.equal(build('invoice', { ...screen('L21001'), billing: undefined }).customer.address, '');
 });
 
-test('a printed invoice stays an invoice while it is on screen; Quote and Internal still fall back to Receipt after a print', () => {
+test('a printed invoice or quote stays what it is while it is on screen; Internal still falls back to Receipt after a print', () => {
   const at = page.indexOf('function resetOneOffDocTypeAfterPrint()');
   assert.ok(at > 0, 'cleanupPrint resets the document type through resetOneOffDocTypeAfterPrint');
   assert.match(page.slice(page.indexOf('function cleanupPrint()'), page.indexOf('function readTenderSelection')), /resetOneOffDocTypeAfterPrint\(\);/);
@@ -94,7 +94,9 @@ test('a printed invoice stays an invoice while it is on screen; Quote and Intern
   // A saved invoice keeps its number: Save or Print again must not rewrite it as a receipt.
   assert.equal(after('invoice', { saved: true }), 'invoice');
   assert.equal(after('invoice', { reprint: true }), 'invoice');
-  assert.equal(after('quote', { saved: true }), 'receipt');
+  assert.equal(after('quote', { saved: true }), 'quote');   // report e58b8e0b: a printed quote was re-saved as a receipt
+  assert.equal(after('quote', { reprint: true }), 'quote');
+  assert.equal(after('quote'), 'receipt');
   assert.equal(after('internal', { saved: true }), 'receipt');
   assert.equal(after('receipt', { saved: true }), 'receipt');
 });
