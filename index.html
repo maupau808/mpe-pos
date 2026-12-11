@@ -1377,7 +1377,7 @@ function mpeLoadLib(kind) {
   <script src="ledger-tab.js"></script>
   <script src="email-draft.js"></script>
   <script src="email-window.js"></script>
-  <script src="ledger-data.js?v=2026.12.10.1"></script>
+  <script src="ledger-data.js?v=2026.12.11.1"></script>
   <script src="ledger-host.js"></script>
   <script src="document-renderer.js"></script>
   <script src="shop-settings.js"></script>
@@ -1391,7 +1391,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.10.1';
+const POS_RELEASE = '2026.12.11.1';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -5196,7 +5196,8 @@ function captureSaleLines() {
       discountPerUnit: document.getElementById(`price-${i}`)?.dataset.discountPerUnit,
       discountRate: document.getElementById(`price-${i}`)?.dataset.cvDiscountRate,
       cost: document.getElementById(`cost-${i}`)?.dataset.cost,
-      desc: document.getElementById(`desc-${i}`)?.querySelector('input')?.value || document.getElementById(`desc-${i}`)?.textContent.trim() || typed,
+      desc: document.getElementById(`desc-${i}`)?.querySelector('input')?.value || document.getElementById(`desc-${i}`)?.querySelector('.note-desc-input')?.value || document.getElementById(`desc-${i}`)?.textContent.trim() || typed,
+      noteKind: (pn || typed) === 'Note' ? tbody.querySelector(`tr[data-row="${i}"]`)?.dataset.noteKind || undefined : undefined,
       qty: parseInt(document.getElementById(`qty-${i}`)?.value, 10) || 1,
       serial, serials,
       scanOrigin: tbody.querySelector(`tr[data-row="${i}"]`)?.dataset.scanOrigin === '1' || undefined,
@@ -11596,6 +11597,13 @@ function restoreSaleLine(item, i, restoreSnapshot, { unmatched, missingSerial })
       if (/^Order discount\b/.test(item.desc || '')) tbody.querySelector(`tr[data-row="${i}"]`).dataset.orderDiscount = '1';
       return;
     }
+    if (restoreSnapshot && item.pn === 'Note') {   // a note comes back as the same kind of note, with its text
+      applyNoteToRow(i, item.noteKind);
+      const noteInput = document.getElementById(`desc-${i}`)?.querySelector('.note-desc-input');
+      if (noteInput) noteInput.value = /^Note$/.test(item.desc || '') ? '' : item.desc || '';
+      document.activeElement?.blur?.();
+      return;
+    }
     // Undo preserves the operator's custom item and its entered price.
     // Phone list prices still never override Master.
     if (item.freeEntry) {
@@ -13123,7 +13131,7 @@ if(nativeModes){
  nativeModes.onChange(renderModes);nativeModes.get().then(renderModes).catch(()=>{});
 }
 // Notes are ordinary lines kept in line order (D16): "Add note below" puts one right under an item; Add note puts one at the top of the lines.
-function insertNote(under){if(!editable())return;const i=emptyRow();applyNoteToRow(i,under==null?'free':'under');const at=under==null?rowOrder()[0]:nextRowIndex(under);if(at!==i)moveRow(i,at);relabelRows();updateSummary();requestAnimationFrame(()=>{const el=q(`[data-cv-id="${i}"] .cv-description`);el?.focus();el?.scrollIntoView({block:'nearest'});if(under==null)q('.cv-work').scrollTop=0;});return i;}
+function insertNote(under){if(!editable())return;const i=emptyRow();applyNoteToRow(i,under==null?'free':'under');const at=under==null?rowOrder()[0]:nextRowIndex(under);if(at!==i)moveRow(i,at);relabelRows();updateSummary();{const item={pn:'Note',desc:'',noteKind:under==null?'free':'under'},pos=rowOrder().indexOf(i);let row=i;regStep({after:saleSig(),undo:()=>{clearRow(row);compactRows();updateSummary();},redo:()=>{row=readdLine(item,pos);}});}requestAnimationFrame(()=>{const el=q(`[data-cv-id="${i}"] .cv-description`);el?.focus();el?.scrollIntoView({block:'nearest'});if(under==null)q('.cv-work').scrollTop=0;});return i;}
 window.cvInsertNote=insertNote;
 // Preview (Trevor, 2026-11-15, report ef1d8172): the sale as the shared template will print it. Reads only the lines on screen and the template already
 // cached in the page: no save, no document number, no history or Bridge write, no sheet/Drive read; Print and Save PDF are untouched. Cost is never in the request.
