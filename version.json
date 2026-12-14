@@ -62,68 +62,68 @@
     }
   },
   "parts": {
-    "release": "2026.12.14.1",
+    "release": "2026.12.14.2",
     "files": [
       {
         "name": "mpe_parts.db",
         "size": 822673408,
-        "sha256": "5dd5c830fdff58af9c933dca69969be5415d5ee62676300a51497830db64be71",
+        "sha256": "7e283ad23213575706d4916be69765881a465d2011dd11d9ad3de611e7951c09",
         "chunks": [
           {
-            "fileId": "1ZpVen9icpDdkQFPib1SXIMlzx0kVrtB-",
-            "name": "MPE-Parts-2026.11.20.1-mpe_parts.db.gz.part-000",
+            "fileId": "1ZgWnCBLNst0pyU8-Obx9-odob2P4pZjs",
+            "name": "MPE-Parts-2026.12.14.2-mpe_parts.db.gz.part-000",
             "size": 41943040,
-            "sha256": "659b7545481193f4753bc772fc654e2a378b7ea2fc65222e5ccbee771db1185b"
+            "sha256": "98685332b21ce9c7234da9828321753cec3322cdee7c15a57bda67897f64a133"
           },
           {
-            "fileId": "1D-nXRy9QSctdrZ9y_yxH5WwT8mdD4xGV",
-            "name": "MPE-Parts-2026.11.20.1-mpe_parts.db.gz.part-001",
+            "fileId": "1EvARm8VDkdAcWkI3P0DXxbRMOhVi8x9g",
+            "name": "MPE-Parts-2026.12.14.2-mpe_parts.db.gz.part-001",
             "size": 41943040,
-            "sha256": "088d4bfe670b11b10c35781259305bcf717c0661d81a660415eadf0ac492772b"
+            "sha256": "4ac89f538c8bfea2d2d411394ff195437c6c7f3793f90f46cccbc6cd7ec27d92"
           },
           {
-            "fileId": "1ptoAvrnO9MfOc5ZDX2tjsV3AuB4P4qqZ",
-            "name": "MPE-Parts-2026.11.20.1-mpe_parts.db.gz.part-002",
+            "fileId": "1XmSd4Ch0jKDVMGwQKYnHbitIdqD8JFUo",
+            "name": "MPE-Parts-2026.12.14.2-mpe_parts.db.gz.part-002",
             "size": 41943040,
-            "sha256": "0d2aa6c2a0715f718bdeb36eb49cbd9b2f11655ec63f948e7a88eb745490c43a"
+            "sha256": "27f35be4deb83a914c72b30c678efe3493ded027abc8aa0efcc84dc094c90a11"
           },
           {
-            "fileId": "1iYN4yD46FFqXZkWBgXved716vAzzKbUv",
-            "name": "MPE-Parts-2026.11.20.1-mpe_parts.db.gz.part-003",
+            "fileId": "1IMbECkcVS8kcDvBfTv35FBcErLEPW0uf",
+            "name": "MPE-Parts-2026.12.14.2-mpe_parts.db.gz.part-003",
             "size": 41943040,
-            "sha256": "120d1bf5bba5f5b699f9017c9ae37c5fa38a7f04cf078e2bd52429058f8dfdb6"
+            "sha256": "12fc9d742c6d81ad01019dceded0947d6acd3f216abe59fa0ce82f13228a7cb3"
           },
           {
-            "fileId": "1GdqRWbxEvfhcXdxlcPR2oZ1g7lgXH7Xi",
-            "name": "MPE-Parts-2026.11.20.1-mpe_parts.db.gz.part-004",
-            "size": 28507366,
-            "sha256": "a51bc6afc48fe14b005594822f4cd1d1ecf2983fa73b22aaff18b8f0814839da"
+            "fileId": "15wY5VI6IFEY8oxmiKauj1f_nKGs3GV5d",
+            "name": "MPE-Parts-2026.12.14.2-mpe_parts.db.gz.part-004",
+            "size": 28512723,
+            "sha256": "6dd34b6c8a59908e0cff617ca6df77a5e20e1ae7df9c1ff00f5ae62811a99e23"
           }
         ]
       },
       {
         "name": "mpe_parts_server.py",
-        "size": 149762,
-        "sha256": "2211414df8036141a30fca4ec6754eb7d066dc87eca4ecf41ea0d604865b2a17",
+        "size": 152650,
+        "sha256": "9842d65e284cee3655e6feda2f521505005cb91876820048cfcfa80c6cb23cbf",
         "chunks": [
           {
-            "fileId": "1NuVt72Pv-oexEkRouuWSkC8FM0va6vsV",
-            "name": "MPE-Parts-2026.12.14.1-mpe_parts_server.py.gz.part-000",
-            "size": 49056,
-            "sha256": "0d69200ad09010ff26e7770970e7c9e1b30a0145ba7d75f6c990d6d55418a4e7"
+            "fileId": "1DNeApXoEeYrEINK6enLsUXzTMCDaWujY",
+            "name": "MPE-Parts-2026.12.14.2-mpe_parts_server.py.gz.part-000",
+            "size": 49970,
+            "sha256": "0dbd20ee27f1d26cae9674f55123ee322c73010890e9c277fb391881eb1d267e"
           }
         ]
       },
       {
         "name": "mpe_parts.html",
-        "size": 162556,
-        "sha256": "596664c13e9062bd9b45db7dbeec3f6f74b2f5bc86a147f2e9b28cf89c2b2845",
+        "size": 162698,
+        "sha256": "37cc44a89d04e81b08aba4d1a337a884d296378e86520d8c9f4edb56cfd66fbb",
         "chunks": [
           {
-            "fileId": "1IdQrSkYwZj2WTCGVnFVv7OKMv4noVPu9",
-            "name": "MPE-Parts-2026.12.14.1-mpe_parts.html.gz.part-000",
-            "size": 52946,
-            "sha256": "9f0522947797217bbfb700156113dc092bd4c1ff68d1c86eb8738bbc05c1099f"
+            "fileId": "10wLIWi3dSsB23Cfb7EsyfVI-aQrWdXiO",
+            "name": "MPE-Parts-2026.12.14.2-mpe_parts.html.gz.part-000",
+            "size": 52995,
+            "sha256": "91073e7e6e4cc98044fb753e4817b7c09b8149b20b3d84ebd47f553a5fb9e5ab"
           }
         ]
       },
