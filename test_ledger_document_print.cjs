@@ -30,6 +30,7 @@ const build = (docType, screen = {}) => {
   };
   vm.createContext(sandbox);
   vm.runInContext(page.slice(page.indexOf('const TAX_RATE'), page.indexOf('const CARD_FEE_RATE') + 30) + ';\n' + page.slice(page.indexOf('function checkoutTotals'), page.indexOf('let discountControlsEnabled')), sandbox);
+  vm.runInContext(page.slice(page.indexOf('function formatPhone'), page.indexOf('// ─── CUSTOMER AUTOFILL')), sandbox);
   vm.runInContext(page.slice(start, end), sandbox);
   return vm.runInContext('ledgerDocumentRequest()', sandbox);
 };
