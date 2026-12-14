@@ -1,8 +1,10 @@
 /* Option + two-finger swipe across a row of tabs (Trevor, 2026-12-14): the one implementation, served at /option-swipe.js
    (Orders Archive suppliers) with a checked copy in POS/option-swipe.js (History sections, the sale's Receipt / Invoice /
    Quote), refreshed by Tools/sync_part_number.sh. A highlight follows the fingers (slowed, with a pull toward each tab) and slides between tabs (part-way
-   mid-gesture); when the wheel goes quiet, or an up-down scroll starts, it eases to the nearest tab and that one opens through
-   the page's own path (`land`). Fully reversed, it changes nothing. A swipe started with Option stays one after Option is let
+   mid-gesture); the moment the fingers lift it snaps to the nearest tab and that one opens through the page's own path
+   (`land`), and the coast after is ignored; an up-down scroll does the same. The lift comes from the host as window events
+   `mpe-scroll-began` / `mpe-scroll-lift` (a wheel carries no phase): MPE POS from its ScrollLift helper, the Desk from
+   main.swift. A host that sends neither falls back to a short quiet gap. Fully reversed, it changes nothing. A swipe started with Option stays one after Option is let
    go (Trevor). Fingers left (deltaX > 0) move it right, the way pages swipe.
 
    attach({stops, current, land, look, onMove, onEnd}) -> wheel handler (pass it the wheels of same-site frames too)
@@ -15,7 +17,9 @@ window.MPEOptionSwipe = window.MPEOptionSwipe || (() => {
   // GAIN: the highlight moves 0.4 px per px of finger travel, so one tab takes about 2.5x its own distance (Trevor,
   // 2026-12-14: "too fast"; tune here). detent: it sticks near each tab and hurries between them (zero slope at every
   // tab), so it is easy to land exactly and is still seen part-way.
-  const IDLE = 250, EASE = 180, GAIN = 0.4;
+  // IDLE: the quiet gap that stands in for the lift where the host sends no phases. LOST: the net under a lift that never
+  // came. COAST: momentum never pauses this long. EASE: the snap.
+  const IDLE = 120, COAST = 250, LOST = 3000, EASE = 70, GAIN = 0.4;
   const detent = pos => { const i = Math.floor(pos), f = pos - i; return i + f - Math.sin(2 * Math.PI * f) / (2 * Math.PI); };
   // Where the highlight sits after `acc` px of travel from stop `start`, along cumulative centre-to-centre distances T.
   function posAt(T, start, acc) {
@@ -27,6 +31,9 @@ window.MPEOptionSwipe = window.MPEOptionSwipe || (() => {
   }
   function attach({stops, current, land, look, onMove = () => {}, onEnd = () => {}}) {
     let g = null, timer = 0, landing = false;
+    let phased = false, coasting = false, last = -Infinity; // coasting: lifted, so the wheels still coming are momentum
+    addEventListener('mpe-scroll-began', () => { phased = true; settle(); coasting = false; });
+    addEventListener('mpe-scroll-lift', () => { phased = true; coasting = true; last = performance.now(); settle(); });
     const rect = el => el.getBoundingClientRect();
     const center = r => [r.left + r.width / 2, r.top + r.height / 2];
     function paint(s, pos) {
@@ -61,14 +68,19 @@ window.MPEOptionSwipe = window.MPEOptionSwipe || (() => {
       const s = g; if (!s) return; g = null; landing = true;
       const k = Math.round(s.pos);
       s.box.style.transition = `all ${EASE}ms ease-out`;
-      s.pos = k; paint(s, k); onMove(k, s); // ease to the nearest tab
-      setTimeout(async () => {
+      s.pos = k; paint(s, k); onMove(k, s); // snap to the nearest tab
+      const snapped = new Promise(done => setTimeout(done, EASE));
+      (async () => { // the tab opens at once, under the snapping highlight
         try { if (s.stops[k].key !== s.stops[s.start].key) await land(s.stops[k].key); }
-        finally { s.box.remove(); landing = false; onEnd(s); }
-      }, EASE);
+        finally { await snapped; s.box.remove(); landing = false; onEnd(s); }
+      })();
     }
     return function wheel(e) {
       if (e.ctrlKey) return;
+      const now = performance.now(), quiet = now - last >= COAST;
+      last = now;
+      if (coasting && !quiet) return;
+      coasting = false;
       if (!g) {
         if (landing || !e.altKey || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
         if (!start(e)) return;
@@ -76,7 +88,7 @@ window.MPEOptionSwipe = window.MPEOptionSwipe || (() => {
       g.acc = Math.max(g.T[0] - g.T[g.start], Math.min(g.T[g.T.length - 1] - g.T[g.start], g.acc + e.deltaX * GAIN)); // overshoot is not stored
       g.pos = posAt(g.T, g.start, g.acc);
       paint(g, detent(g.pos)); onMove(detent(g.pos), g);
-      clearTimeout(timer); timer = setTimeout(settle, IDLE);
+      clearTimeout(timer); timer = setTimeout(settle, phased ? LOST : IDLE);
     };
   }
   return {attach, posAt, detent, GAIN};
