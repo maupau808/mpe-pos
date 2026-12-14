@@ -1,6 +1,6 @@
 /* Option + two-finger swipe across a row of tabs (Trevor, 2026-12-14): the one implementation, served at /option-swipe.js
    (Orders Archive suppliers) with a checked copy in POS/option-swipe.js (History sections, the sale's Receipt / Invoice /
-   Quote), refreshed by Tools/sync_part_number.sh. A highlight follows the fingers 1:1 and slides between tabs (part-way
+   Quote), refreshed by Tools/sync_part_number.sh. A highlight follows the fingers (slowed, with a pull toward each tab) and slides between tabs (part-way
    mid-gesture); when the wheel goes quiet, or an up-down scroll starts, it eases to the nearest tab and that one opens through
    the page's own path (`land`). Fully reversed, it changes nothing. A swipe started with Option stays one after Option is let
    go (Trevor). Fingers left (deltaX > 0) move it right, the way pages swipe.
@@ -12,7 +12,11 @@
      look(stop)       {color, bar}: the highlight's colour there; bar = an underline instead of a fill
      onMove(pos, g)   after each move (pos is fractional); onEnd(g) once the gesture is over, landed or not (g null: never began) */
 window.MPEOptionSwipe = window.MPEOptionSwipe || (() => {
-  const IDLE = 250, EASE = 140;
+  // GAIN: the highlight moves 0.4 px per px of finger travel, so one tab takes about 2.5x its own distance (Trevor,
+  // 2026-12-14: "too fast"; tune here). detent: it sticks near each tab and hurries between them (zero slope at every
+  // tab), so it is easy to land exactly and is still seen part-way.
+  const IDLE = 250, EASE = 180, GAIN = 0.4;
+  const detent = pos => { const i = Math.floor(pos), f = pos - i; return i + f - Math.sin(2 * Math.PI * f) / (2 * Math.PI); };
   // Where the highlight sits after `acc` px of travel from stop `start`, along cumulative centre-to-centre distances T.
   function posAt(T, start, acc) {
     const x = Math.max(T[0], Math.min(T[T.length - 1], T[start] + acc));
@@ -69,11 +73,11 @@ window.MPEOptionSwipe = window.MPEOptionSwipe || (() => {
         if (landing || !e.altKey || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
         if (!start(e)) return;
       } else if (Math.abs(e.deltaY) >= 4 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) return settle(); // an up-down scroll ends it here
-      g.acc = Math.max(g.T[0] - g.T[g.start], Math.min(g.T[g.T.length - 1] - g.T[g.start], g.acc + e.deltaX)); // overshoot is not stored
+      g.acc = Math.max(g.T[0] - g.T[g.start], Math.min(g.T[g.T.length - 1] - g.T[g.start], g.acc + e.deltaX * GAIN)); // overshoot is not stored
       g.pos = posAt(g.T, g.start, g.acc);
-      paint(g, g.pos); onMove(g.pos, g);
+      paint(g, detent(g.pos)); onMove(detent(g.pos), g);
       clearTimeout(timer); timer = setTimeout(settle, IDLE);
     };
   }
-  return {attach, posAt};
+  return {attach, posAt, detent, GAIN};
 })();
