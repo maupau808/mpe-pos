@@ -1674,6 +1674,7 @@
         paper.innerHTML = '<div class="fit"><iframe title="Document" sandbox="allow-same-origin" tabindex="-1"></iframe></div>';
         const frame = paper.querySelector('iframe');
         frame.addEventListener('load', fitDocument, { once: true });
+        frame.addEventListener('load', () => frame.contentWindow && frame.contentWindow.addEventListener('wheel', optionWheel, { passive: true }), { once: true });
         // A click on the document puts the keyboard inside its frame, where the page's shortcuts (Ctrl+. report, Cmd/Ctrl+Z) never
         // heard the key. Pass Ctrl/Cmd keys up to the page; plain keys and copy stay with the document.
         frame.addEventListener('load', () => frame.contentDocument && frame.contentDocument.addEventListener('keydown', e => {
@@ -2167,21 +2168,36 @@
     }
 
     // Option + two-finger swipe steps Recent / Invoices / Quotes / Sales / Customers (Trevor, 2026-12-14). Mac only: there the
-    // plain swipe steps POS tabs and the app leaves an Option swipe to this page. One step per gesture once the fingers travel
-    // 120 px (a gesture ends after 400 ms with no wheel event), the same feel as Parts Lookup's Option swipe. Clicking the
-    // section button keeps the one path, edit lock included.
-    if (/Mac/.test((root.navigator && root.navigator.platform) || '')) {
-      let acc = 0, lastT = -1e9, done = false;
-      root.addEventListener('wheel', e => {
-        if (!e.altKey || e.ctrlKey || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
-        if (e.timeStamp - lastT > 400) { acc = 0; done = false; }
-        lastT = e.timeStamp; if (done) return;
-        acc += e.deltaX; if (Math.abs(acc) < 120) return;
-        done = true;
-        const btns = [...$('sections').querySelectorAll('[data-section]')], i = btns.findIndex(b => b.getAttribute('aria-pressed') === 'true');
-        const next = i >= 0 && btns[i + (acc > 0 ? 1 : -1)]; if (next) next.click();
-      }, { passive: true });
+    // plain swipe steps POS tabs and the app leaves an Option swipe to this page. The pressed section moves one per 120 px
+    // while the fingers (and their coast) move; the section opens once the wheel goes quiet, by clicking its button (the one
+    // path, edit lock included). A swipe started with Option stays one after Option is let go, until it lands or is fully
+    // reversed (Trevor). The document frame on the right passes its wheels here too (`optionWheel` on its window).
+    const SWIPE_STEP = 120, SWIPE_IDLE = 250, onMac = /Mac/.test((root.navigator && root.navigator.platform) || '');
+    let swipe = null, swipeTimer = 0;
+    const sectionBtns = () => [...$('sections').querySelectorAll('[data-section]')];
+    const pressSection = k => sectionBtns().forEach(b => b.setAttribute('aria-pressed', String(b.dataset.section === k)));
+    function optionWheel(e) {
+      if (!onMac || e.ctrlKey) return;
+      if (!swipe) {
+        if (!e.altKey || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+        const order = sectionBtns().map(b => b.dataset.section), start = order.indexOf(ui.section);
+        if (start < 0) return;
+        swipe = { order, start, at: start, acc: 0 };
+      } else if (Math.abs(e.deltaY) >= 4 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { clearTimeout(swipeTimer); return swipeLand(); } // an up-down scroll ends it where it is
+      const g = swipe; // overshoot past an end is not stored, so reversing answers at once
+      g.acc = Math.max(-g.start * SWIPE_STEP - (SWIPE_STEP - 1), Math.min((g.order.length - 1 - g.start) * SWIPE_STEP + SWIPE_STEP - 1, g.acc + e.deltaX));
+      const at = g.start + Math.trunc(g.acc / SWIPE_STEP);
+      if (at !== g.at) { g.at = at; pressSection(g.order[at]); }
+      clearTimeout(swipeTimer);
+      swipeTimer = setTimeout(swipeLand, SWIPE_IDLE);
     }
+    function swipeLand() {
+      const g = swipe; swipe = null; if (!g) return;
+      const btn = sectionBtns().find(b => b.dataset.section === g.order[g.at]);
+      if (btn && g.order[g.at] !== ui.section) btn.click();
+      pressSection(ui.section); // refused (edit lock) or reversed: the real section shows again
+    }
+    root.addEventListener('wheel', optionWheel, { passive: true });
     doc.addEventListener('click', e => {
       const t = e.target;
       if (st.edit && !t.closest('[data-act="editSave"],[data-act="editCancel"]')) {
