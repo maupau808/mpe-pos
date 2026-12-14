@@ -2166,6 +2166,22 @@
       select(r.txnId);
     }
 
+    // Option + two-finger swipe steps Recent / Invoices / Quotes / Sales / Customers (Trevor, 2026-12-14). Mac only: there the
+    // plain swipe steps POS tabs and the app leaves an Option swipe to this page. One step per gesture once the fingers travel
+    // 120 px (a gesture ends after 400 ms with no wheel event), the same feel as Parts Lookup's Option swipe. Clicking the
+    // section button keeps the one path, edit lock included.
+    if (/Mac/.test((root.navigator && root.navigator.platform) || '')) {
+      let acc = 0, lastT = -1e9, done = false;
+      root.addEventListener('wheel', e => {
+        if (!e.altKey || e.ctrlKey || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+        if (e.timeStamp - lastT > 400) { acc = 0; done = false; }
+        lastT = e.timeStamp; if (done) return;
+        acc += e.deltaX; if (Math.abs(acc) < 120) return;
+        done = true;
+        const btns = [...$('sections').querySelectorAll('[data-section]')], i = btns.findIndex(b => b.getAttribute('aria-pressed') === 'true');
+        const next = i >= 0 && btns[i + (acc > 0 ? 1 : -1)]; if (next) next.click();
+      }, { passive: true });
+    }
     doc.addEventListener('click', e => {
       const t = e.target;
       if (st.edit && !t.closest('[data-act="editSave"],[data-act="editCancel"]')) {

@@ -1,68 +1,68 @@
 {
-  "posRelease": "2026.12.13.1",
+  "posRelease": "2026.12.14.1",
   "forceRelease": "2026.10.17.1",
-  "desktopRelease": "0.4.10",
-  "publishedAt": "2026-12-14T01:49:58Z",
+  "desktopRelease": "0.4.11",
+  "publishedAt": "2026-12-14T11:22:25Z",
   "desktop": {
     "windows": {
-      "version": "0.4.10",
-      "archiveSize": 145750413,
-      "archiveSha256": "3701021cde06b2e249ce1579c54d4215c44c7d17bc09bb3314f5e4d2a2880d99",
+      "version": "0.4.11",
+      "archiveSize": 145750520,
+      "archiveSha256": "74d01d69349f6f11e023dd73f6fe7a7ab82932bde3dcc0f1f3942e9bc7818a95",
       "parts": [
         {
-          "fileId": "1rVDOJ1E7MzLaY0Ne_GJQKO3QHw9LPB5M",
-          "name": "MPE-POS-Windows-0.4.10.zip.part-000",
+          "fileId": "1gFd4pyp6UI-dTVYDLuprhrE8J185lClJ",
+          "name": "MPE-POS-Windows-0.4.11.zip.part-000",
           "size": 41943040,
-          "sha256": "b2e13ed01764c69a5d741b010cf07c8d84843458e7008378a1257b35d9c61cc3"
+          "sha256": "3c6e88155b3358e0001a0c1e337627b73047410ed3f73423c9aec651c8bd077b"
         },
         {
-          "fileId": "1xpk1yuPvp7DKhfeuq8Un3IfnQZqoKOmA",
-          "name": "MPE-POS-Windows-0.4.10.zip.part-001",
+          "fileId": "1tu4dx2QmWmzgC07mKEhZyAsNzIFzVfoH",
+          "name": "MPE-POS-Windows-0.4.11.zip.part-001",
           "size": 41943040,
-          "sha256": "f9bc832140635d7960b307a7a5aa11266a6d50d18713a5382f548874410a782c"
+          "sha256": "d14d062c4c414c89da82f2c0c8b44efb6082c1343e0a93138fdd681f480aa2ac"
         },
         {
-          "fileId": "1NOwn2Fcp8UFkwxaA0hTqQ9OVtZTVlhIh",
-          "name": "MPE-POS-Windows-0.4.10.zip.part-002",
+          "fileId": "1uJDU1Truf-Y7ili2KNwhH11c7PLjLOTV",
+          "name": "MPE-POS-Windows-0.4.11.zip.part-002",
           "size": 41943040,
-          "sha256": "b5daea8e83ee935cef41bab68465e6c323f395d950ba52f5484e4756c13040de"
+          "sha256": "c1742a1a8c4988a0239de4be84225ed446815e129286241435cc067ad048408d"
         },
         {
-          "fileId": "1Wu5m6Oo8rDLUS9eTaL6UZcYiAHBWsVYC",
-          "name": "MPE-POS-Windows-0.4.10.zip.part-003",
-          "size": 19921293,
-          "sha256": "00a7581a9c20426e5f83a760a83f95d1fb7befe92ee61d23eee342b95827713b"
+          "fileId": "1qWkpFFXvwnIKBOqH2fYXdBklemeuG8Rs",
+          "name": "MPE-POS-Windows-0.4.11.zip.part-003",
+          "size": 19921400,
+          "sha256": "81ed913701d808bcae23f0c5a4389ba7056722bfcbc4ddc9dddfa7bf30c04bdf"
         }
       ]
     },
     "mac": {
-      "version": "0.4.10",
-      "archiveSize": 120154126,
-      "archiveSha256": "205819b2bbe477468f307321127a1e3855edd18bcdb5c06b63c4f7beddfb7016",
+      "version": "0.4.11",
+      "archiveSize": 120154237,
+      "archiveSha256": "ff7996a648ffd02faa4527e15c3cf2aa40e6be6d6386187ac1d504b1fac2029a",
       "parts": [
         {
-          "fileId": "1Wszr2gY9veZhgqoiSk_0CoHlm2iW2K1u",
-          "name": "MPE-POS-mac-arm64-0.4.10.zip.part-000",
+          "fileId": "1sbs1j5Qs8jksye0ewb9Rjz0sinYRy05c",
+          "name": "MPE-POS-mac-arm64-0.4.11.zip.part-000",
           "size": 41943040,
-          "sha256": "ac4a118042c20eabd25cf68df4bc85a23aa5dc003c8cc1dc075553dcaea9ad5c"
+          "sha256": "8e3254aef900d4cc99dd4fbec4d7079362374787b78e9250df41f8449e95d154"
         },
         {
-          "fileId": "15Gy0mhcSUyp_W2_y7IJIYcsSntRukQTj",
-          "name": "MPE-POS-mac-arm64-0.4.10.zip.part-001",
+          "fileId": "1g7rzLVhw1Cj__p1m5X4pKJ9uB3HV_aER",
+          "name": "MPE-POS-mac-arm64-0.4.11.zip.part-001",
           "size": 41943040,
-          "sha256": "c20aa609c33f849eec9bbb518b2231a526b4543c9a5aeac24984ad95fee02483"
+          "sha256": "8f1ace45227d27ea1ed84b6df9b37e3138f0eea7052a15a434a45b47f524caf4"
         },
         {
-          "fileId": "1Wm2AxqguvLHwQeP-lizzprAdma46CmFP",
-          "name": "MPE-POS-mac-arm64-0.4.10.zip.part-002",
-          "size": 36268046,
-          "sha256": "95ce1efab3874508e4f6da662d67537f63551ec563d8dfa05e3b0b6597ddf208"
+          "fileId": "1q4kO-tcgCKp6DCBQi5qG0CZTgmiice74",
+          "name": "MPE-POS-mac-arm64-0.4.11.zip.part-002",
+          "size": 36268157,
+          "sha256": "ceac02214f4ae70ef5885b1042d00da76393ba4481b4c6aec6ed8bafe253369d"
         }
       ]
     }
   },
   "parts": {
-    "release": "2026.12.06.1",
+    "release": "2026.12.14.1",
     "files": [
       {
         "name": "mpe_parts.db",
@@ -103,27 +103,27 @@
       },
       {
         "name": "mpe_parts_server.py",
-        "size": 142241,
-        "sha256": "e8d102aeda1267b4ac8e4326f3179665071c98d483eebec08b394a50ceb70b82",
+        "size": 149762,
+        "sha256": "2211414df8036141a30fca4ec6754eb7d066dc87eca4ecf41ea0d604865b2a17",
         "chunks": [
           {
-            "fileId": "1x8mFfqur7kAKR_xzmkGs6H_sQD6ojwxU",
-            "name": "MPE-Parts-2026.11.30.1-mpe_parts_server.py.gz.part-000",
-            "size": 46249,
-            "sha256": "892546723b13b9be4beca395bb3e1a90f39a8204c969d955905cc49ced8e6f0c"
+            "fileId": "1NuVt72Pv-oexEkRouuWSkC8FM0va6vsV",
+            "name": "MPE-Parts-2026.12.14.1-mpe_parts_server.py.gz.part-000",
+            "size": 49056,
+            "sha256": "0d69200ad09010ff26e7770970e7c9e1b30a0145ba7d75f6c990d6d55418a4e7"
           }
         ]
       },
       {
         "name": "mpe_parts.html",
-        "size": 160685,
-        "sha256": "1c0123593bbdbf369968476c61ba00c85c48e3d97a2000e5a0d8ff13a64cabe3",
+        "size": 162556,
+        "sha256": "596664c13e9062bd9b45db7dbeec3f6f74b2f5bc86a147f2e9b28cf89c2b2845",
         "chunks": [
           {
-            "fileId": "1k1Pl5Ajj92rtXElZjR4XMXUIx7rtySZJ",
-            "name": "MPE-Parts-2026.12.06.1-mpe_parts.html.gz.part-000",
-            "size": 52309,
-            "sha256": "99d54efb6e57a9d6c23cda4f8a9f069a2e9f209d04d51ac23101b89a4ab30bdf"
+            "fileId": "1IdQrSkYwZj2WTCGVnFVv7OKMv4noVPu9",
+            "name": "MPE-Parts-2026.12.14.1-mpe_parts.html.gz.part-000",
+            "size": 52946,
+            "sha256": "9f0522947797217bbfb700156113dc092bd4c1ff68d1c86eb8738bbc05c1099f"
           }
         ]
       },
