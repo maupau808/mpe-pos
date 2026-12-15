@@ -57,12 +57,20 @@ function _sendAsList(sendAs) {
   return (sendAs || []).filter(a => a.sendAsEmail && (a.isPrimary || a.verificationStatus === 'accepted'))
     .map(a => ({ email: a.sendAsEmail, name: a.displayName || '', signature: a.signature || '' }));
 }
+// The app's Google sign-in is older than its Gmail permission (counter PCs signed in Aug 2026, Gmail added Nov): Gmail refuses. Only the
+// message crosses from the app, so it is matched on text. Returns the error to show (emailConsentRequired: sign in again), or null.
+function _gmailRefusal(err) {
+  if (!/sign in to POS again|insufficient authentication scopes|insufficient permission/i.test(String((err && err.message) || ''))) return null;
+  const error = new Error('Google needs to approve email on this computer again. Approve it in the browser window that opens.');
+  error.emailConsentRequired = true;
+  return error;
+}
 async function _emailIdentity(token) {
   if (desktopGoogleAvailable()) {
     if (typeof window.mpeDesktop.google.gmailIdentity !== 'function') {
       throw new Error('This POS Desktop needs an update to load your Gmail signature. Use the browser POS for this email.');
     }
-    return window.mpeDesktop.google.gmailIdentity();
+    return window.mpeDesktop.google.gmailIdentity().catch(e => { throw _gmailRefusal(e) || e; });
   }
   const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs?fields=sendAs(sendAsEmail,displayName,isDefault,isPrimary,verificationStatus,signature)', {
     headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(15000),

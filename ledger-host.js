@@ -53,6 +53,8 @@
   const m2 = n => (Math.round((Number(n) || 0) * 100) / 100).toFixed(2);
   const coded = (message, code) => Object.assign(new Error(message), { code });
   const notSignedIn = () => coded('Not signed in', 'not_signed_in');
+  const gmailRefused = (w, e) => typeof w._gmailRefusal === 'function' && w._gmailRefusal(e)
+    ? new Error('This computer needs Google to approve email again. On a sale screen press Email once and approve, then try again here.') : e;
   const isMissingTab = e => /Unable to parse range/i.test(s(e && e.message)); // Google's answer for a tab that does not exist
   const signedOutError = e => /not signed in|401|unauthenticated|invalid authentication|invalid_grant/i.test(s(e && e.message));
   const asText = row => row.map(v => "'" + s(v)); // USER_ENTERED keeps text as typed: no date or number guessing
@@ -272,8 +274,9 @@
         get: range => d.google.sheetsGet(range),
         append: (range, rows) => d.google.sheetsAppend(range, rows),
         addSettingsTab: typeof d.google.addSettingsTab === 'function' ? () => d.google.addSettingsTab() : undefined, // app 0.3.71+
-        identity: () => d.google.gmailIdentity(),
-        sendMail: typeof d.google.sendGmail === 'function' ? raw => d.google.sendGmail(raw) : undefined, // app 0.3.61+
+        // Gmail refused (sign-in older than the Gmail permission): History cannot sign in; the sale screen's Email can.
+        identity: () => d.google.gmailIdentity().catch(e => { throw gmailRefused(w, e); }),
+        sendMail: typeof d.google.sendGmail === 'function' ? raw => d.google.sendGmail(raw).catch(e => { throw gmailRefused(w, e); }) : undefined, // app 0.3.61+
         printDocument: request => d.printDocument(request),
         documentPayments: !!d.documentPayments,   // this app's own renderer prints `payments` and an after-tax order discount (older apps drop both)
         // Helcim pay links (app only; the Ledger tab's preload adds it once the app can talk to Helcim). Never on the website.

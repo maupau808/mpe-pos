@@ -1378,7 +1378,7 @@ function mpeLoadLib(kind) {
   <script src="ledger-tab.js"></script>
   <script src="email-draft.js"></script>
   <script src="email-window.js"></script>
-  <script src="ledger-data.js?v=2026.12.14.5"></script>
+  <script src="ledger-data.js?v=2026.12.15.1"></script>
   <script src="ledger-host.js"></script>
   <script src="document-renderer.js"></script>
   <script src="shop-settings.js"></script>
@@ -1392,7 +1392,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.14.5';
+const POS_RELEASE = '2026.12.15.1';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -1729,9 +1729,11 @@ async function handleSignIn() {
       localStorage.setItem('gSignedIn', '1');
       googleConnectedActions();
     } catch (error) {
-      desktopGoogleConnected = false;
+      _pendingAction = null;   // an abandoned sign-in never runs its action later
+      // A cancelled re-approval leaves the old sign-in working (Email asks again on a signed-in register): ask the app, never assume.
+      desktopGoogleConnected = !!(await window.mpeDesktop.google.getStatus().catch(() => null))?.connected;
       setDriveStatus(error.message || 'Google sign-in failed', true);
-      setSignedOutUI();
+      if (!desktopGoogleConnected) setSignedOutUI();
     } finally {
       _reconnecting = false;
     }
@@ -10502,7 +10504,14 @@ async function emailDoc() {
           try { pdfB64 = await _blobToB64(await _renderPdf(holder.firstElementChild, number + '.pdf', 'blob')); } finally { holder.innerHTML = ''; }
         }
         const raw = _b64UrlUtf8(_buildEmailMime(f.to, f.subject, f.text, number + '.pdf', pdfB64, f.html, f.from || identity.email, f.cc, f.bcc));
-        if (desktop) { await window.mpeDesktop.google.sendGmail(raw); return; }
+        if (desktop) {
+          try { await window.mpeDesktop.google.sendGmail(raw); return; }
+          catch (e) {
+            if (!_gmailRefusal(e)) throw e;
+            void handleSignIn();   // the window stays open with everything typed
+            throw new Error('Google needs to approve sending from this computer. Approve it in the browser window that opens, then press Send again.');
+          }
+        }
         const resp = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
           method: 'POST',
           headers: { Authorization: 'Bearer ' + (accessToken || localStorage.getItem('gToken')), 'Content-Type': 'application/json' },
@@ -10531,9 +10540,11 @@ async function emailDoc() {
       accessToken = null; localStorage.removeItem('gToken');
       _pendingAction = () => emailDoc();
       setBtn('✉', false);
+      if (desktopGoogleAvailable()) flashScanCommand(e.message, 'err');
       handleSignIn();
       return;
     }
+    if (e.emailConsentRequired) { _emailScopeRetried = false; flashScanCommand('Email is not approved on this computer yet. Approve every box on the Google page, then press Email again.', 'err'); }   // the next press opens the Google page again
     noteToolFailure('Email', e);
     setBtn('✕', false);
     setTimeout(() => setBtn('✉', false), 4000);
