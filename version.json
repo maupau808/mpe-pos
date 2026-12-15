@@ -1,62 +1,62 @@
 {
   "posRelease": "2026.12.14.5",
   "forceRelease": "2026.10.17.1",
-  "desktopRelease": "0.4.14",
-  "publishedAt": "2026-12-15T18:05:23Z",
+  "desktopRelease": "0.4.15",
+  "publishedAt": "2026-12-15T18:50:33Z",
   "desktop": {
     "windows": {
-      "version": "0.4.14",
-      "archiveSize": 145751912,
-      "archiveSha256": "c69e64f2e299742d4546bceba1aa1859a9236ba9b643d0f247def7a9f61b311c",
+      "version": "0.4.15",
+      "archiveSize": 145751729,
+      "archiveSha256": "6d79945dedd60791b3f8d901db6f67c5cce2aeeded6b282e331d0a2c8c76b3ba",
       "parts": [
         {
-          "fileId": "1tFKTeFy5LASo87R7QWP15zIl4CbuqSEH",
-          "name": "MPE-POS-Windows-0.4.14.zip.part-000",
+          "fileId": "1t7LlUzTtJJPgCt-XJ9inE8X0I6rrCcDq",
+          "name": "MPE-POS-Windows-0.4.15.zip.part-000",
           "size": 41943040,
-          "sha256": "c8c0387d57ad2b32cf3f21916887f8dda51af0b8704ff40d0c88dd9467048cfa"
+          "sha256": "b7492f1f040881f4e86e8100504cfc2570a914149a73f08aea7084e9589b20e0"
         },
         {
-          "fileId": "1LFjvgoZFFqWO27wJnmR09DZGX-hh9wmH",
-          "name": "MPE-POS-Windows-0.4.14.zip.part-001",
+          "fileId": "1GWvYy_JMLR1yyCc9LWiAMIzRwXD4_udU",
+          "name": "MPE-POS-Windows-0.4.15.zip.part-001",
           "size": 41943040,
-          "sha256": "74a27ca5000c6643f5794ac2502b69b6c950fdb9a7831b17ed123c4cdfaaf865"
+          "sha256": "192c54f184989dddb98be4720334b04948156b03e24146d409a8ee4b99303ad7"
         },
         {
-          "fileId": "1uea2BX1bosd865xFe0i0JoSU2kz7uAyQ",
-          "name": "MPE-POS-Windows-0.4.14.zip.part-002",
+          "fileId": "1sjVaCUNKDv55qaxtnWD6yUSTpTyh6Fkx",
+          "name": "MPE-POS-Windows-0.4.15.zip.part-002",
           "size": 41943040,
-          "sha256": "3417236d3b18ded35eb001a03214986a4256e0d13593f07062db84dc84489d99"
+          "sha256": "3cd2569000da813aab9cefb2935210f00082d962c5e0380696c9eb5d7347781f"
         },
         {
-          "fileId": "17iUKcv2iRA491yZCiQj66MmpaVpKCJ1M",
-          "name": "MPE-POS-Windows-0.4.14.zip.part-003",
-          "size": 19922792,
-          "sha256": "3bc035ab1f65f3e0c6bf06922ab0de6add01a4a1c464dee1424b5bf4870adad3"
+          "fileId": "1FELEMecNKoq102HWxFaHlmA65R7HgCCD",
+          "name": "MPE-POS-Windows-0.4.15.zip.part-003",
+          "size": 19922609,
+          "sha256": "e209b00774c4bf1ab0e7d9955bfba2967b7607dc1f5eb9e2826cf17299bd14ad"
         }
       ]
     },
     "mac": {
-      "version": "0.4.14",
-      "archiveSize": 120158576,
-      "archiveSha256": "fdb455258e6b3502e363d8daab7b6c9089f0a6ad50c5a0b3acd54bf5119cfb2f",
+      "version": "0.4.15",
+      "archiveSize": 120155447,
+      "archiveSha256": "1badeec545f9719688c37389d9e00143972128e06429c1c10f98ec64c66722cd",
       "parts": [
         {
-          "fileId": "1MOmwYaYhLMgIANg0UmR5PRcCwNSPwseo",
-          "name": "MPE-POS-mac-arm64-0.4.14.zip.part-000",
+          "fileId": "1EeVhQjp4TE9TTThBqYP37iHmaXUmBU30",
+          "name": "MPE-POS-mac-arm64-0.4.15.zip.part-000",
           "size": 41943040,
-          "sha256": "0da9ca1200e27df18a31564bb3a5a966ca6c76f322774f0e847ff39d07ace678"
+          "sha256": "954565df5efd639fb22ff839e9c7da99014ee34fb2f65a602add35ab22889888"
         },
         {
-          "fileId": "17JuQP-tgy1QQXJQQqEvF39ULZcG6iqCk",
-          "name": "MPE-POS-mac-arm64-0.4.14.zip.part-001",
+          "fileId": "1hgcdcid1fTpyQa1u0uJmK_TQwSbM4NLZ",
+          "name": "MPE-POS-mac-arm64-0.4.15.zip.part-001",
           "size": 41943040,
-          "sha256": "42e5e5bb84e2786471a78a670b860f9834a26cebbaf294afc24b0ef6f0da2736"
+          "sha256": "f9cc462712b80c952884382d2b74bec899a8a849c884a464ec1d7b27013e09b1"
         },
         {
-          "fileId": "1IlJ0n41oJOz8RmSJXF5XS6acgfOkAJBY",
-          "name": "MPE-POS-mac-arm64-0.4.14.zip.part-002",
-          "size": 36272496,
-          "sha256": "68b29937b586044903dbe669cc06fd57d696831320f2119805cd32405ed65853"
+          "fileId": "16PNoHV4zWABKJ7piJX8v0vCZKlS5BRAr",
+          "name": "MPE-POS-mac-arm64-0.4.15.zip.part-002",
+          "size": 36269367,
+          "sha256": "f6c9259b04c57ca615d06d090be5a15d32e8da62a61da28ea2e953364fdd0342"
         }
       ]
     }
