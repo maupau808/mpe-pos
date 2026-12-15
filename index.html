@@ -1378,7 +1378,7 @@ function mpeLoadLib(kind) {
   <script src="ledger-tab.js"></script>
   <script src="email-draft.js"></script>
   <script src="email-window.js"></script>
-  <script src="ledger-data.js?v=2026.12.15.1"></script>
+  <script src="ledger-data.js?v=2026.12.15.2"></script>
   <script src="ledger-host.js"></script>
   <script src="document-renderer.js"></script>
   <script src="shop-settings.js"></script>
@@ -1392,7 +1392,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.15.1';
+const POS_RELEASE = '2026.12.15.2';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -2884,10 +2884,6 @@ let stockSessionFlushPromise = null;
 // sale; reset only by clearAll. `completedTxnId` is set once an authoritative
 // document saves, which permanently disqualifies this cart from a REVIEW.
 let cartStockSession = null;
-// True only while acceptDecodedScan (or its queued replay) is running, so a
-// package re-group that fires as a side effect of a scan can carry provenance
-// while a programmatic re-group from history/phone-list load cannot invent it.
-let _scanLandingInFlight = false;
 
 function stockSessionRegisterId() {
   let value = localStorage.getItem(STOCK_SESSION_REGISTER_KEY) || '';
@@ -3564,12 +3560,16 @@ function buildWarrantyModelMap() {
 // its serial field appears on the receipt. `label` is what prints beside that
 // serial on the warranty copy so the customer's registration is unambiguous.
 //
-// New sales regroup AP300S pairs and price additional batteries/eligible
-// chargers from the entire cart. Legacy charger recipes still describe serial
-// slots on saved receipts, but no longer grant an unconditional charger deal.
+// A package is only ever TYPED (Trevor, 2026-12-15); nothing pairs units into one
+// by itself. AP 300 S batteries are priced on their own line by the Sale Items
+// bulk rule (2 for $400). The PKGAP300* recipes stay only so saved receipts
+// still reload with every serial box.
 const PKG_AP300S = '48504006586';   // AP 300 S Battery
 const PKG_AL301  = 'EA094305502';   // AL 301, 120 V Battery charger
 const PACKAGE_DEALS = [
+  { pn: 'PKGAP301AL101', units: [
+      { pn: '48504006591', label: 'AP 30.1' },
+      { pn: '48504302522', label: 'AL 101' } ] },
   { pn: 'PKGAP300AL301', units: [
       { pn: PKG_AP300S, label: 'AP 300 S' },
       { pn: PKG_AL301,  label: 'AL 301' } ] },
@@ -3581,14 +3581,12 @@ const PACKAGE_DEALS = [
       { pn: PKG_AP300S, label: 'AP 300 S #2' },
       { pn: PKG_AL301,  label: 'AL 301' } ] },
 ];
+// The units the register still re-prices by itself: only the AL 301, which is
+// $100 per qualifying battery tool while an AP 300 S is in the sale. Each stays
+// on its own tracked row; every other item, batteries included, merges on scan.
 let packageComponentSet = null;
 function packageComponentPNs() {
-  if (!packageComponentSet) {
-    packageComponentSet = new Set();
-    for (const deal of PACKAGE_DEALS)
-      for (const slot of deal.units) packageComponentSet.add(normalizePN(slot.pn));
-  }
-  return packageComponentSet;
+  return packageComponentSet ||= new Set([normalizePN(PKG_AL301)]);
 }
 
 function packageForPN(pn) {
@@ -3617,19 +3615,19 @@ function packageListPrice(pn) {
   return Number.isFinite(price) && price > 0 ? price : null;
 }
 
-// Track product scans and selections before a serial is available. Collection
-// expands integer quantities into physical units using the current SN fields.
+// Remember an AL 301 line for charger pricing the moment it is filled, serial or not.
 function trackPackageUnit(row, serial) {
   const tr = tbody.querySelector(`tr[data-row="${row}"]`);
   const pn = normalizePN(tbody.querySelector(`[data-row="${row}"].part-input`)?.dataset.partPn);
   if (!tr || !pn || !packageComponentPNs().has(pn)) return;
+  if (parseFloat(document.getElementById(`price-${row}`)?.dataset.discountPerUnit) > 0) return;   // already on a sale: leave it
   
   tr.dataset.pkgUnits = JSON.stringify([{ pn, sn: String(serial || '').trim() }]);
   tr.dataset.pkgDeal = '';
   tr.dataset.pkgPrice = document.getElementById(`price-${row}`)?.dataset.price || '';
 }
 
-// The rows re-grouping is allowed to touch. A row drops out permanently the
+// The charger rows pricing may touch. A row drops out permanently the
 // moment its price stops matching what we put there — a hand-typed price or an
 // applied discount is a deliberate decision, and repricing over it would be
 // silent theft in one direction or the other.
@@ -3643,20 +3641,11 @@ function collectPackageRows() {
     let units = null;
     try { units = JSON.parse(tr.dataset.pkgUnits); } catch (e) { units = null; }
     if (!Array.isArray(units) || !units.length || !Number.isInteger(qty) || qty < 1 ||
-        (tr.dataset.pkgPrice || '') !== priceNow ||
-        parseFloat(document.getElementById(`price-${i}`)?.dataset.discountPerUnit) > 0) {
+        (tr.dataset.pkgPrice || '') !== priceNow) {   // a hand-typed price or a line discount changes it
       delete tr.dataset.pkgUnits; delete tr.dataset.pkgDeal; delete tr.dataset.pkgPrice;
       continue;
     }
-    // Serials are read off the row, not out of the remembered copy: a serial
-    // typed by hand never went through the scanner, and re-grouping from the
-    // stale copy would blank it the next time a row moved.
-    const rowPN = tbody.querySelector(`[data-row="${i}"].part-input`)?.dataset.partPn;
-    const recipe = packageForPN(rowPN)?.units || [{ pn: rowPN }];
-    units = Array.from({ length: qty }, () => recipe.map(slot => ({ pn: normalizePN(slot.pn), sn: '' }))).flat();
-    const snInputs = tbody.querySelectorAll(`tr[data-sn-for="${i}"] .sn-input`);
-    units.forEach((unit, k) => { if (snInputs[k]) unit.sn = snInputs[k].value.trim(); });
-    tracked.push({ row: i, deal: tr.dataset.pkgDeal || '', units, price: Number(priceNow), qty });
+    tracked.push({ row: i, price: Number(priceNow), qty });
   }
   return tracked;
 }
@@ -3670,7 +3659,7 @@ function qualifyingBatteryToolCount() {
     const pn = tbody.querySelector(`[data-row="${row}"].part-input`)?.dataset.partPn;
     const part = findPartByPn(pn);
     if (!part?.warranty || !/^stihl$/i.test(String(part.make || '').trim()) ||
-        packageForPN(pn) || packageComponentPNs().has(normalizePN(pn))) continue;
+        packageForPN(pn) || [PKG_AP300S, PKG_AL301].includes(normalizePN(pn))) continue;
     const desc = String(part.desc || '');
     if (!/cordless|battery|^\s*(?:BGA|BRA|FCA|FSA|GTA|HLA|HSA|HTA|KGA|KMA|MSA|RMA|RCA|SEA|TSA|ASA)\s*\d/i.test(desc) || /charger|^\s*(?:AP|AK|AR|AS)\s*\d|^\s*Battery\b/i.test(desc)) continue;
     const qty = Math.max(0, Math.floor(Number(document.getElementById(`qty-${row}`)?.value) || 0));
@@ -3679,23 +3668,12 @@ function qualifyingBatteryToolCount() {
   return count;
 }
 
-function bestPackaging(units, toolCount = qualifyingBatteryToolCount()) {
-  const batteries = units.filter(u => u.pn === normalizePN(PKG_AP300S));
-  const chargers = units.filter(u => u.pn === normalizePN(PKG_AL301));
-  const batteryCount = batteries.length;
-  const groups = [];
-  const pair = packageForPN('PKGAP300X2');
-  // Only the battery pair is an automatic package. Legacy charger packages
-  // remain readable for old receipts, but cannot bypass tool eligibility.
-  while (batteries.length >= 2 && packageListPrice(pair.pn) === 400) {
-    groups.push({ deal: pair, units: batteries.splice(0, 2), price: 400 });
-  }
-  for (const unit of batteries) groups.push({ deal: null, units: [unit],
-    price: batteryCount >= 2 ? 200 : packageListPrice(PKG_AP300S) });
-  let allowance = batteryCount ? toolCount : 0;
-  for (const unit of chargers) groups.push({ deal: null, units: [unit],
-    price: allowance-- > 0 ? 100 : packageListPrice(PKG_AL301) });
-  return groups.some(g => g.price == null) ? null : groups;
+// Any AP 300 S line counts, whatever its price: the bulk rule discounts it.
+function saleHasAP300S() {
+  for (let row = 0; row < NUM_ROWS; row++)
+    if (normalizePN(tbody.querySelector(`[data-row="${row}"].part-input`)?.dataset.partPn) === normalizePN(PKG_AP300S) &&
+        (Number(document.getElementById(`qty-${row}`)?.value) || 0) > 0) return true;
+  return false;
 }
 
 let packageRefreshPending = false;
@@ -3708,43 +3686,10 @@ tbody.addEventListener('input', event => {
   if (event.target.matches('.sn-input, .qty-input')) schedulePackageRefresh();
 });
 
-function packageDealStatus(deal) {
-  const part = findPartByPn(deal.pn);
-  const price = parseFloat(part?.list);
-  return `${part?.desc || deal.pn}${Number.isFinite(price) ? ` — ${fmt(price)}` : ''}`;
-}
-
-function writePackageRow(row, group) {
-  const part = findPartByPn(group.deal ? group.deal.pn : group.units[0].pn);
-  if (!part) return false;
-  ensureScannerMobileRow(row);
-  document.getElementById(`qty-${row}`).value = 1;
-  document.getElementById(`mqty-${row}`).value = 1;
-  applyMobilePart(row, part);
-  for (const id of [`price-${row}`, `mprice-${row}`]) {
-    const el = document.getElementById(id);
-    el.dataset.price = String(group.price);
-    const editor = el.querySelector('.price-edit');
-    if (editor) editor.value = fmt(group.price);
-    else el.textContent = fmt(group.price);
-  }
-  document.getElementById(`margin-${row}`).textContent = marginText(Number(part.cost) || 0, group.price);
-  const tr = tbody.querySelector(`tr[data-row="${row}"]`);
-  if (!tr) return false;
-  const inputs = tbody.querySelectorAll(`tr[data-sn-for="${row}"] .sn-input`);
-  group.units.forEach((unit, k) => { if (inputs[k]) inputs[k].value = unit.sn || ''; });
-  tr.dataset.pkgUnits = JSON.stringify(group.units);
-  tr.dataset.pkgDeal = group.deal ? group.deal.pn : '';
-  tr.dataset.pkgPrice = document.getElementById(`price-${row}`)?.dataset.price || '';
-  updateSubtotal(row);
-  updateMobileSubtotal(row);
-  return true;
-}
-
-// Re-group every remembered unit and rewrite the rows if the answer changed.
-// Returns the deal the just-scanned unit now sits in, so the scanner can say so.
-// It is found by serial when there is one and by the row it landed on otherwise,
-// because a product barcode carries no serial to match against.
+// Each tracked AL 301 line keeps its own row and quantity: the first chargers
+// in the sale, one per qualifying battery tool, cost $100 while an AP 300 S is
+// in the sale, the rest List, averaged into the line's each price (as the bulk
+// rule does). A row is never split or moved, so a typed quantity cannot multiply.
 let applyingPackageDeals = false;
 function applyPackageDeals(latestSerial, latestRow) {
   if (applyingPackageDeals) return null;
@@ -3754,48 +3699,39 @@ function applyPackageDeals(latestSerial, latestRow) {
 }
 function regroupPackageDeals(latestSerial, latestRow) {
   const tracked = collectPackageRows();
-  if (!tracked.length) return null;
-  const units = tracked.flatMap(t => t.units);
-  const groups = bestPackaging(units);
-  if (!groups) return null;
-
-  const shape = list => JSON.stringify(list.map(g => [g.deal || '', g.price, g.qty || 1, (g.units || []).map(u => [u.pn, u.sn])]));
-  const next = groups.map(g => ({ deal: g.deal ? g.deal.pn : '', units: g.units, price: g.price, qty: 1 }));
-  // bestPackaging hands the very same unit objects back out, so the unit that
-  // arrived on `latestRow` can be followed into whichever group took it.
-  const fresh = Number.isInteger(latestRow) ? (tracked.find(t => t.row === latestRow)?.units || []) : [];
-  const landedIndex = groups.findIndex(g => g.units.some(
-    u => (u.sn && u.sn === latestSerial) || fresh.includes(u)));
-  const landed = landedIndex >= 0 && groups[landedIndex].deal
-    ? groups[landedIndex].deal
-    : null;
-  if (shape(tracked) === shape(next)) {
-    if (landedIndex >= 0) rememberLatestScannedSaleRow(tracked[landedIndex].row);
-    return landed;
+  const list = packageListPrice(PKG_AL301);
+  if (!tracked.length || list == null) return null;
+  let allowance = saleHasAP300S() ? qualifyingBatteryToolCount() : 0;
+  let changed = false;
+  for (const t of tracked) {
+    const deal = Math.min(allowance, t.qty);
+    allowance -= deal;
+    const price = (deal * 100 + (t.qty - deal) * list) / t.qty;
+    if (Math.abs(price - t.price) < 1e-9) continue;
+    const part = findPartByPn(PKG_AL301);
+    for (const id of [`price-${t.row}`, `mprice-${t.row}`]) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      el.dataset.price = String(price);
+      // Shown and printed as List less a discount, as the bulk rule does, so
+      // List x qty - discount always equals the line total.
+      if (price < list) { el.dataset.originalEa = list; el.dataset.discountPerUnit = list - price; }
+      else { delete el.dataset.originalEa; delete el.dataset.discountPerUnit; }
+      const editor = el.querySelector('.price-edit');
+      if (editor) editor.value = fmt(price); else el.textContent = fmt(price);
+    }
+    renderLineDiscount(t.row); renderMobileDiscountState(t.row);
+    const margin = document.getElementById(`margin-${t.row}`);
+    if (margin) margin.textContent = marginText(Number(part?.cost) || 0, price);
+    const tr = tbody.querySelector(`tr[data-row="${t.row}"]`);
+    if (tr) tr.dataset.pkgPrice = document.getElementById(`price-${t.row}`)?.dataset.price || '';
+    updateSubtotal(t.row);
+    updateMobileSubtotal(t.row);
+    changed = true;
   }
-
-  const rows = tracked.map(t => t.row);
-  // Provenance follows the units: if any re-grouped source row was scanner
-  // origin, the rows this re-group writes are too — but only while a scan is
-  // actually in flight, so a history / phone-list load never invents it.
-  const carryScanOrigin = _scanLandingInFlight && tracked.some(
-    t => tbody.querySelector(`tr[data-row="${t.row}"]`)?.dataset.scanOrigin === '1');
-  groups.forEach((group, n) => {
-    if (n >= rows.length) rows.push(firstOpenScanRow());
-    writePackageRow(rows[n], group);
-  });
-  for (let n = groups.length; n < rows.length; n++) {
-    // Both views, or the phone keeps showing a line the register no longer has.
-    if (document.querySelector(`#mobileRows [data-row="${rows[n]}"]`)) clearMobileRow(rows[n]);
-    else clearRow(rows[n]);
-  }
-  if (carryScanOrigin) groups.forEach((group, n) => markScanOriginRow(rows[n]));
-  if (Number.isInteger(pendingUnitSerialRow) && rows.includes(pendingUnitSerialRow)) {
-    pendingUnitSerialRow = landedIndex >= 0 && rowNeedsUnitSerial(rows[landedIndex]) ? rows[landedIndex] : null;
-  }
-  if (landedIndex >= 0) rememberLatestScannedSaleRow(rows[landedIndex]);
-  updateSummary();
-  return landed;
+  if (Number.isInteger(latestRow)) rememberLatestScannedSaleRow(latestRow);
+  if (changed) updateSummary();
+  return null;
 }
 
 function resolveScannedValue(rawValue) {
@@ -4253,16 +4189,10 @@ function editScanKept(row) {
 }
 function acceptDecodedScan(rawValue, format, options = {}) {
   if (_nextTransactionBusy) { flashScanCommand('Saving the sale — scan again in a moment', 'warn'); return false; }
-  // A package re-group triggered as a side effect of this scan may carry
-  // scanner provenance; the same re-group run from a history/phone-list load
-  // may not. The flag scopes that distinction and nests safely.
-  const outerScanLanding = _scanLandingInFlight;
-  _scanLandingInFlight = true;
   try {
     return _acceptDecodedScan(rawValue, format, options);
   } finally {
     if (loaded && !isScanCommand(String(rawValue || '').trim())) applyPackageDeals();
-    _scanLandingInFlight = outerScanLanding;
   }
 }
 
@@ -4284,6 +4214,14 @@ function _acceptDecodedScan(rawValue, format, options = {}) {
       setScanStatus('License scan was not readable — details below the customer fields', 'err');
       showLicenseScanProblem(raw, format);
     }
+    return;
+  }
+  // A scan of one or two characters is a quantity barcode read by mistake, never
+  // a part (Trevor, 2026-12-15). Typing such a part number in search still works.
+  if (raw.length <= 2) {
+    const message = 'Wrong barcode — that looks like a quantity code';
+    setScanStatus(message, 'err');
+    flashScanCommand(message, 'err');
     return;
   }
   if (!options.claimed && !claimScannedValue(raw, options.acceptedAt || Date.now(), format)) return;
@@ -4329,9 +4267,9 @@ function _acceptDecodedScan(rawValue, format, options = {}) {
       }
       const row = fillScannedPart(result.candidates[0]);
       fillRowSerial(row, result.serial);
-      const deal = applyPackageDeals(result.serial, row);
+      applyPackageDeals(result.serial, row);
       ++scanStatusVersion;
-      setScanStatus(deal ? packageDealStatus(deal) : `Added ${result.model} · SN ${result.serial}`, 'ok');
+      setScanStatus(`Added ${result.model} · SN ${result.serial}`, 'ok');
       updateScanNext();
       updateScanButton();
       return;
@@ -4359,10 +4297,9 @@ function _acceptDecodedScan(rawValue, format, options = {}) {
       }
       if (!merged) fillRowSerial(row, raw);
       const landedRow = merged ? merged.row : row;
-      const deal = applyPackageDeals(raw, landedRow);
+      applyPackageDeals(raw, landedRow);
       ++scanStatusVersion;
-      setScanStatus(deal ? packageDealStatus(deal)
-        : merged && merged.duplicate ? `SN ${raw} is already on row ${landedRow + 1}`
+      setScanStatus(merged && merged.duplicate ? `SN ${raw} is already on row ${landedRow + 1}`
         : merged && merged.qty > 1 ? `Row ${landedRow + 1} → qty ${merged.qty} · SN ${raw}`
         : `Serial ${raw} added to row ${landedRow + 1}`, merged?.duplicate ? 'warn' : 'ok');
       updateScanNext();
@@ -4395,11 +4332,11 @@ function _acceptDecodedScan(rawValue, format, options = {}) {
     }
     const row = fillScannedPart(serialCandidates[0]);
     fillRowSerial(row, raw);
-    const deal = applyPackageDeals(raw);
+    applyPackageDeals(raw);
     const model = stihlModelFromDescription(serialCandidates[0].desc)
       || serialCandidates[0].og || serialCandidates[0].pn;
     ++scanStatusVersion;
-    setScanStatus(deal ? packageDealStatus(deal) : `Added ${model} · SN ${raw}`, 'ok');
+    setScanStatus(`Added ${model} · SN ${raw}`, 'ok');
     updateScanNext();
     updateScanButton();
     return;
@@ -4432,13 +4369,9 @@ function _acceptDecodedScan(rawValue, format, options = {}) {
     return;
   }
   const row = fillScannedPart(part);
-  // The ordinary product-barcode path is how a battery and a charger actually
-  // arrive, so the deals have to be re-grouped here too, not only after a serial.
-  const deal = applyPackageDeals('', row);
-  if (deal) {
-    ++scanStatusVersion;
-    setScanStatus(packageDealStatus(deal), 'ok');
-  }
+  // The ordinary product-barcode path is how a charger actually arrives, so
+  // its price is worked out here too, not only after a serial.
+  applyPackageDeals('', row);
 }
 
 // USB, Bluetooth HID, and 2.4 GHz dongle scanners type very quickly and finish
@@ -4568,8 +4501,9 @@ function onHardwareScanKeydown(event) {
     const burstLike = suffixGap <= SCAN_HARDWARE_SUFFIX_MAX_MS
       && elapsed <= SCAN_HARDWARE_TOTAL_MAX_MS
       && averageGap <= SCAN_HARDWARE_AVERAGE_MAX_MS;
-    // Short real part numbers (23, 1000) and the 1-3 digit quantity codes on
-    // packaging still come from the gun. A near-instant suffix distinguishes
+    // Short codes still come from the gun: a 3-character part number is a scan,
+    // and a 1-2 character one is turned away as a quantity code in
+    // _acceptDecodedScan (Trevor, 2026-12-15). A near-instant suffix distinguishes
     // those short scans from normal one-character typing without imposing the
     // old four-character blind spot.
     const shortScannerLike = value.length >= 1 && value.length < 4
@@ -8783,13 +8717,6 @@ function applyPart(i, part, options) {
   }
   if (!applyingPackageDeals && !options?.skipAutomaticSale) {
     trackPackageUnit(i, '');
-    const recipe = packageForPN(part.pn);
-    if (recipe) {
-      const tr = tbody.querySelector(`tr[data-row="${i}"]`);
-      tr.dataset.pkgUnits = JSON.stringify(recipe.units.map(u => ({ pn: normalizePN(u.pn), sn: '' })));
-      tr.dataset.pkgDeal = recipe.pn;
-      tr.dataset.pkgPrice = document.getElementById(`price-${i}`).dataset.price || '';
-    }
     schedulePackageRefresh();
   }
   updateSubtotal(i); updateSummary(); updateReorderAvailability(i);
@@ -8803,8 +8730,7 @@ function applyPart(i, part, options) {
     if (correctedScanIssue.serial && part.warranty) {
       fillRowSerial(i, correctedScanIssue.serial);
       if (correctedScanIssue.bindCode) queuePartCodeBinding(correctedScanIssue, part);
-      const deal = applyPackageDeals(correctedScanIssue.serial, i);
-      if (deal) setScanStatus(packageDealStatus(deal), 'ok');
+      applyPackageDeals(correctedScanIssue.serial, i);
     }
     else {
       if (other) {
@@ -8824,8 +8750,7 @@ function applyPart(i, part, options) {
       // a clean scan would have. Remembered here because this runs inside the
       // row fill, before the scanner's own trackPackageUnit gets its turn.
       trackPackageUnit(i, '');
-      const deal = applyPackageDeals('', i);
-      if (deal) setScanStatus(packageDealStatus(deal), 'ok');
+      applyPackageDeals('', i);
     }
     updateScanNext();
     updateScanButton();
@@ -13221,11 +13146,13 @@ const CV_RESULTS_HEIGHT=206;
 function searchListWidth(content,anchorWidth,viewport){return Math.min(viewport-16,Math.max(420,Math.min(content,Math.max(700,anchorWidth))));}
 function positionSearch(){if(results.hidden||!searchTarget?.input?.isConnected)return;const anchor=searchTarget.input.getBoundingClientRect();results.style.width='max-content';const width=searchListWidth(Math.ceil(results.getBoundingClientRect().width)+16,anchor.width,innerWidth);results.style.width=width+'px';results.style.maxHeight=CV_RESULTS_HEIGHT+'px';const wanted=Math.min(CV_RESULTS_HEIGHT,results.scrollHeight),below=innerHeight-anchor.bottom-8,above=anchor.top-8,up=below<wanted&&above>below;const room=Math.max(40,up?above:below),height=Math.min(wanted,room);results.style.maxHeight=Math.min(room,CV_RESULTS_HEIGHT)+'px';results.style.left=Math.min(Math.max(8,anchor.left),innerWidth-width-8)+'px';results.style.top=(up?anchor.top-height-6:anchor.bottom+6)+'px';results.dataset.direction=up?'up':'down';}
 function showSearch(input,row){if(!editable())return;if(!loaded){flashScanCommand('Prices are still loading','warn');return;}const text=input.value.trim();if(!text){hideSearch();return;}searchTarget={input,row,text};searchMatches=searchParts(text);searchActive=0;renderResults();}
-function renderResults(){if(!searchTarget)return;const matches=searchMatches.slice(0,MAX_RESULTS);results.innerHTML=matches.map((p,n)=>`<button type="button" data-cv-pick="${n}" class="${n===searchActive?'active':''}"><b>${enc(p.og||p.pn)}</b><span>${enc(p.desc||p.pn)}${p.make?`<small> · ${enc(p.make)}</small>`:''}</span><strong>${p.list?enc(fmt(p.list)):''}</strong></button>`).join('')+(!matches.length?`<button type="button" data-cv-custom="1">Use “${enc(searchTarget.text)}” as a custom item</button>`:'')+(searchMatches._more?.length?`<button type="button" data-cv-more="1">Show ${searchMatches._more.length} other variants</button>`:'');results.hidden=false;positionSearch();}
+function renderResults(){if(!searchTarget)return;const matches=searchMatches.slice(0,MAX_RESULTS);results.innerHTML=matches.map((p,n)=>`<button type="button" data-cv-pick="${n}" class="${n===searchActive?'active':''}"><b>${enc(p.og||p.pn)}</b><span>${enc(p.desc||p.pn)}${p.make?`<small> · ${enc(p.make)}</small>`:''}</span><strong>${p.list?enc(fmt(p.list)):''}</strong></button>`).join('')+(searchMatches._more?.length?`<button type="button" data-cv-more="1">Show ${searchMatches._more.length} other variants</button>`:'')+`<button type="button" data-cv-custom="1" class="${searchActive===matches.length?'active':''}">Add “${enc(searchTarget.text)}” as custom row</button>`;results.hidden=false;positionSearch();}
+// The custom row is always the last choice (Trevor, 2026-12-15): it sits one step past the shown matches.
+function customIndex(){return Math.min(searchMatches.length,MAX_RESULTS);}
 function pick(part,tabToQty=false){if(!editable())return;const target=searchTarget;if(!target)return;const i=target.row==null?emptyRow():target.row;const input=tbody.querySelector(`[data-row="${i}"].part-input`);input.value=part.og||part.pn;ensureScannerMobileRow(i);applyMobilePart(i,part,{skipFocus:true});hideSearch();q('#cvEntry').value='';schedule();if(tabToQty)focusLineField(i,'[data-cv-field="qty"]');else requestAnimationFrame(()=>q('#cvEntry').focus());}
 function customPick(){if(!editable())return;const target=searchTarget;if(!target)return;const i=target.row==null?emptyRow():target.row;clearRowData(i);const input=tbody.querySelector(`[data-row="${i}"].part-input`);input.readOnly=false;input.value=target.text;input.className='part-input no-match';commitFreeItem(i,false);hideSearch();q('#cvEntry').value='';schedule();requestAnimationFrame(()=>q(`[data-cv-id="${i}"] .cv-description`)?.focus());}
 results.addEventListener('mousedown',e=>e.preventDefault());results.addEventListener('click',e=>{const pickBtn=e.target.closest('[data-cv-pick]');if(pickBtn){pick(searchMatches[+pickBtn.dataset.cvPick]);return;}if(e.target.closest('[data-cv-custom]'))customPick();if(e.target.closest('[data-cv-more]')){searchMatches=[...searchMatches,...searchMatches._more];renderResults();}});
-function searchKey(e){if(!searchTarget||results.hidden)return false;if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();searchActive=Math.max(0,Math.min(searchMatches.length-1,searchActive+(e.key==='ArrowDown'?1:-1)));qa('#cvResults [data-cv-pick]').forEach((el,n)=>el.classList.toggle('active',n===searchActive));q('#cvResults .active')?.scrollIntoView({block:'nearest'});return true;}if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();if(searchMatches.length)pick(searchMatches[searchActive],e.key==='Tab');else customPick();return true;}if(e.key==='Escape'){e.preventDefault();hideSearch();return true;}return false;}
+function searchKey(e){if(!searchTarget||results.hidden)return false;if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();searchActive=Math.max(0,Math.min(customIndex(),searchActive+(e.key==='ArrowDown'?1:-1)));qa('#cvResults [data-cv-pick]').forEach((el,n)=>el.classList.toggle('active',n===searchActive));q('#cvResults [data-cv-custom]')?.classList.toggle('active',searchActive===customIndex());q('#cvResults .active')?.scrollIntoView({block:'nearest'});return true;}if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();if(searchMatches.length&&searchActive<customIndex())pick(searchMatches[searchActive],e.key==='Tab');else customPick();return true;}if(e.key==='Escape'){e.preventDefault();hideSearch();return true;}return false;}
 q('#cvEntry').addEventListener('input',e=>showSearch(e.target,null));q('#cvEntry').addEventListener('keydown',e=>{if(searchKey(e))return;if((e.key==='Enter'||e.key==='Tab')&&e.target.value.trim()){showSearch(e.target,null);if(searchMatches.length)pick(searchMatches[0],e.key==='Tab');else customPick();e.preventDefault();}});q('#cvEntry').addEventListener('blur',()=>{if(searchTarget?.row==null&&!searchMatches.length&&searchTarget?.text)customPick();});
 root.addEventListener('focusin',e=>{if(e.target.matches('[data-cv-field="desc"]')){focusSnapshot={input:e.target,value:e.target.value,searching:false};}if(e.target.matches('[data-cv-field="ea"],[data-cv-field="cost"],[data-cv-field="margin"],[data-cv-field="sub"],[data-cv-field="discount"]'))e.target.select();});
 function canonicalPrice(i,value,commit){const el=q(`#price-${i}`)?.querySelector('.price-edit');if(!el)return;el.value=plain(value);onPriceEdit(i,!!commit);}
@@ -13253,7 +13180,7 @@ function focusLineField(i,selector){requestAnimationFrame(()=>{sync();const targ
 function tabLine(e){
  const el=e.target;if(e.key!=='Tab'||!el.matches('[data-cv-pn],[data-cv-field="qty"],[data-cv-sn]'))return false;
  e.preventDefault();e.stopPropagation();const i=+(el.dataset.cvPn??el.dataset.cvRow),article=el.closest('[data-cv-id]');
- if(el.matches('[data-cv-pn]')){if(!e.shiftKey&&searchTarget?.input===el&&searchMatches.length)pick(searchMatches[searchActive]);hideSearch();focusLineField(i,e.shiftKey?'[data-cv-field="desc"]':'[data-cv-field="qty"]');return true;}
+ if(el.matches('[data-cv-pn]')){if(!e.shiftKey&&searchTarget?.input===el){if(searchMatches.length&&searchActive>=customIndex())customPick();else if(searchMatches.length)pick(searchMatches[searchActive]);}hideSearch();focusLineField(i,e.shiftKey?'[data-cv-field="desc"]':'[data-cv-field="qty"]');return true;}
  if(el.matches('[data-cv-field="qty"]'))updateField(el,true);
  sync();const serials=qa(`[data-cv-id="${i}"] [data-cv-sn]`),n=el.matches('[data-cv-sn]')?+el.dataset.cvSn:-1;
  if(e.shiftKey){focusLineField(i,n>0?`[data-cv-sn="${n-1}"]`:n===0?'[data-cv-field="qty"]':'[data-cv-pn]');return true;}
