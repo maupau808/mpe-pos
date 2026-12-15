@@ -1229,6 +1229,7 @@
       }
       draw();
       loadQbo();
+      if (st.want && st.phase === 'ready') showSale(st.want);
       if (st.phase === 'ready') { helcimReady(); helcimCheck(false); }
     }
     function setRecords(list) { st.records = decorate(list); st.rev++; st.view = null; }
@@ -1240,7 +1241,7 @@
       apply: data => { st.qbo = L.qboRecords(data); setRecords(st.model.addQbo(st.qbo, st.today)); },
       loading: on => { $('qbNote').hidden = !on; if (on) $('qbNote').textContent = 'Loading QuickBooks history…'; },
       failed: () => toast('QuickBooks history could not load. Showing the sales sheet only.'),
-      done: () => { if (st.phase === 'ready') draw(); },
+      done: () => { if (st.phase === 'ready') { draw(); if (st.want) showSale(st.want, true); } },
     });
 
     // Helcim (app only): ask once on load whether the app has a Helcim token; History shows no Helcim buttons otherwise.
@@ -2159,6 +2160,16 @@
       st.backTo = ui.sel; ui.section = 'recent'; ui.q = ''; $('q').value = ''; ui.scroll = 0;
       select(id);
     }
+    // Stock changes on the Mac (app only): select one sale by its id. Waits for the first load (and for the QuickBooks copy for a
+    // QuickBooks sale), reads the sheet once more when the sale is not listed yet, and writes nothing.
+    function showSale(id, reread) {
+      if (st.phase !== 'ready' || (id.startsWith('qbo:') && !st.qbo && !reread)) { st.want = id; return; }
+      st.want = '';
+      if (st.edit) return toast(LOCK);
+      if (!recById(id)) return reread ? toast('That sale is not in History.') : load().then(() => showSale(id, true));
+      st.backTo = ''; ui.section = 'recent'; ui.q = ''; $('q').value = ''; ui.when = ui.src = ''; ui.closed = []; ui.scroll = 0;
+      select(id);
+    }
     function go(number) {
       const r = st.records.find(x => (x.number || x.txnId) === number);
       if (!r) return;
@@ -2370,6 +2381,7 @@
     root.addEventListener('resize', showHeld);
     api.refresh = autoLoad;
     load();
+    if (root.mpeDesktop && root.mpeDesktop.onShowSale) root.mpeDesktop.onShowSale(id => showSale(String(id)));
   }
 
   const ICON = {
