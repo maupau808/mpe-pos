@@ -709,7 +709,7 @@ pos.addEventListener('load', async () => {
       reset(pos); const unknown = 'ZZZ-NOT-A-REAL-PART-90817';
       await burst(pos, unknown);
       assert(pos.contentDocument.querySelectorAll('[data-scan-issue="1"]').length >= 1, 'unknown scan disappeared');
-      assert(/review/i.test(pos.contentDocument.getElementById('scanStatus').textContent), 'review status missing');
+      assert(/review|unknown barcode/i.test(pos.contentDocument.getElementById('scanStatus').textContent), 'review status missing');   // compact view: the row awaits a match (2026-12-15)
     });
 
     await test('mapped retail barcode resolves exactly', async () => {
