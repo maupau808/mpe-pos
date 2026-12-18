@@ -1143,11 +1143,14 @@
   // documents (host.readTransactionsLocal: no Sheets call), keeping payments, marks and customers from the last full load. It waits while
   // an edit or a load is running or History is hidden (no timer then: it runs once when shown or when the load ends), and drops its
   // result if a load started meanwhile (that load reads storage itself).
-  function localRefresh({ st, host, create, adopt, draw, hidden, setTimer = setTimeout, clearTimer = clearTimeout, ms = 300 }) {
-    let dirty = false, timer = 0;
-    async function flush(force) { // force: rebuild from storage even when no storage event was seen (the app's shown-again message)
+  function localRefresh({ st, host, create, adopt, draw, hidden, snapshot = () => root.localStorage.getItem('mpe_print_history'), setTimer = setTimeout, clearTimer = clearTimeout, ms = 300 }) {
+    // A missed storage event must still reveal a new sale. Compare the raw value before parsing or merging QuickBooks.
+    function readSnapshot() { try { return snapshot(); } catch (_) { return undefined; } }
+    let dirty = false, timer = 0, seen = readSnapshot();
+    async function flush(force) {
       const h = host();
-      if (force) dirty = true;
+      const current = force || dirty ? readSnapshot() : undefined;
+      if (force && (current === undefined || current !== seen)) dirty = true;
       if (!dirty || !h || !h.readTransactionsLocal || st.phase !== 'ready' || st.edit || st.loadOn || hidden()) return;
       dirty = false;
       const seq = st.loadSeq;
@@ -1159,6 +1162,7 @@
       } catch (_) { return; } // the next full load shows it
       if (st.loadSeq !== seq || st.phase !== 'ready' || st.edit) { dirty = true; return; }
       adopt(model);
+      seen = current;
       draw();
     }
     return {
@@ -1171,6 +1175,23 @@
         if (!hidden()) timer = setTimer(() => { timer = 0; flush(); }, ms);
       },
     };
+  }
+  // Visibility and the desktop shown message can arrive during the same swipe.
+  function returnRefresh({ st, hidden, local, load, resume, setTimer = setTimeout, clearTimer = clearTimeout }) {
+    let timer;
+    function cancel() { clearTimer(timer); timer = null; }
+    function show() {
+      cancel();
+      timer = setTimer(async () => {
+        timer = null;
+        if (hidden() || st.loadOn || (st.edit && st.edit.defer())) return;
+        await local.flush(true);
+        if (hidden() || st.loadOn || st.edit) return;
+        if (!st.loadedAt || Date.now() - st.loadedAt >= 60000) return load();
+        resume();
+      }, 350);
+    }
+    return { show, cancel };
   }
   function boot() {
     const doc = root.document;
@@ -1249,7 +1270,7 @@
         st.payRows = pay || [];
         st.marks = { drafts: { ...((mk && mk.drafts) || {}), ...st.local.drafts }, edits: { ...((mk && mk.edits) || {}) }, before: (mk && mk.before) || {}, log: (mk && mk.log) || {}, sent: (mk && mk.sent) || {}, paylinks: (mk && mk.paylinks) || {}, editLog: (mk && mk.editLog) || {}, dues: (mk && mk.dues) || {} };
         adopt(await createModel(tx));
-        st.phase = 'ready'; fresh = true; st.loadFresh = (st.loadFresh || 0) + 1; // counts loads that really read the sheet
+        st.loadedHost = h; st.loadedAt = Date.now(); st.phase = 'ready'; fresh = true; st.loadFresh = (st.loadFresh || 0) + 1; // counts loads that really read the sheet
       } catch (e) {
         st.phase = e && e.code === 'not_signed_in' ? 'signedout' : (st.model ? 'ready' : 'error');
         if (st.model) toast('Could not refresh. Showing what was loaded before.');
@@ -1475,6 +1496,7 @@
     function hideTimer(now) {
       clearTimeout(st.hideT); st.hideT = 0;
       const at = doc.visibilityState === 'hidden' ? 0 : nextHideAt(cancelTimes(), now);
+      st.hideAt = at;
       if (at) st.hideT = setTimeout(() => { st.hideT = 0; if (st.phase === 'ready' && !st.edit) draw(); }, at - now + 50);
     }
 
@@ -2470,12 +2492,25 @@
     root.addEventListener('resize', () => { fitDocument(); sendRect(); });
     if (root.ResizeObserver) new root.ResizeObserver(sendRect).observe($('editSlot')); // bar height, rail width, window: the slot moves
     // Coming back to the tab: fresh numbers from other computers, same search, row and scroll.
-    doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'visible' && st.phase === 'ready') autoLoad(); });
+    const returning = returnRefresh({ st, local, load, hidden: () => doc.visibilityState === 'hidden' || frameHidden(),
+      resume() {
+        const now = Date.now();
+        if (st.hideAt && st.hideAt <= now) draw();
+        else hideTimer(now);
+      },
+    });
+    doc.addEventListener('visibilitychange', () => {
+      if (doc.visibilityState === 'hidden') returning.cancel();
+      else if (st.phase === 'ready') returning.show();
+    });
     doc.addEventListener('visibilitychange', showHeld);
     root.addEventListener('focus', showHeld);
     root.addEventListener('mpe-ledger-host', showHeld); // the app's "History is shown again"
     doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'hidden') { clearTimeout(st.hideT); st.hideT = 0; local.hold(); } }); // no timer while hidden
-    root.addEventListener('mpe-ledger-host', autoLoad); // the host announces itself if it attaches after this page
+    root.addEventListener('mpe-ledger-host', () => {
+      if (st.phase === 'ready' && st.loadedHost === host()) returning.show();
+      else autoLoad(); // first host connection or sign-in retry
+    });
     // A document saved on this computer: the register writes mpe_print_history, which fires 'storage' here. No Sheets call.
     root.addEventListener('storage', e => local.onStorage(e));
     root.addEventListener('resize', () => local.flush()); // the website's hidden frame resizes when it is shown again
@@ -2505,6 +2540,6 @@
     giveCredit: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12.5V4.5h8l9 9-8 8z"/><circle cx="8" cy="9" r="1.4"/></svg>',
     newInvoice: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   };
-  const api = { ...pure, withDeposit, cardFeeOf, localRefresh, boot };
+  const api = { ...pure, withDeposit, cardFeeOf, localRefresh, returnRefresh, boot };
   return api;
 });
