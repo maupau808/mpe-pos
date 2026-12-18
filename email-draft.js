@@ -88,6 +88,16 @@ async function _emailIdentity(token) {
   return { email: sender.sendAsEmail, accountEmail: aliases.find(alias => alias.isPrimary)?.sendAsEmail || sender.sendAsEmail, signature: sender.signature || '', aliases: _sendAsList(aliases) };
 }
 
+function helcimPayLines(url, options) {
+  if (!url) return '';
+  const note = !options ? 'Bank transfer has no card fee, and card payments carry a surcharge.'
+    : options.ach && options.card ? (options.feeSaver
+      ? 'Bank transfers are free. Credit card payments incur a surcharge shown before you confirm payment.'
+      : 'Pay by bank transfer or credit card at no additional cost.')
+    : options.card ? 'Pay by credit card at no additional cost.'
+    : 'Pay by bank transfer (ACH) at no additional cost.';
+  return `Pay online: ${url}\n${note}`;
+}
 // The email window's starting message (Trevor, report b1ff05ce, 2026-12-07): a short greeting, then a mini invoice with the numbers the
 // attached PDF shows, taken from the document request the PDF is made from (order.request: lines, totals, payments). Plain text, one
 // "qty × item - price" line per line item (note lines as they sit, $0 lines kept), then Subtotal, Tax, Total, payments and Remaining due.
@@ -122,7 +132,7 @@ function buildEmailBody(order, title, number, dateStr, signature = '') {
   }
   // Invoices only (History passes order.payLink): the Helcim pay page, bank transfer first.
   const payLink = kind === 'invoice' ? String(order.payLink || '').trim() : '';
-  const pay = payLink ? `Pay online: ${payLink}\nBank transfer has no card fee, and card payments carry a surcharge.` : '';
+  const pay = helcimPayLines(payLink, order.payOptions || req?.pay_options);
   return buildTypedEmail([greeting, mini, pay].filter(Boolean).join('\n\n'), signature);
 }
 function _signatureHtml(signature) {

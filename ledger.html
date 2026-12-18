@@ -332,7 +332,7 @@ body.dragging{cursor:col-resize;user-select:none}
 .rq-sw:disabled{cursor:default;color:var(--ink-3)}.rq-sw:disabled i{opacity:.55}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
-<script src="ledger-data.js?v=2026.12.15.5"></script>
+<script src="ledger-data.js?v=2026.12.17.1"></script>
 <script src="shop-settings.js"></script>
 <!-- document-renderer.js is a byte-for-byte copy of POSDesktop/src/document-renderer.js (test_document_renderer_copy.cjs). -->
 <script>var module = { exports: {} };</script>
@@ -395,6 +395,16 @@ addEventListener('keydown',e=>{if(e.key!=='.'||!e.ctrlKey||e.metaKey||e.altKey||
   <label id="ceMemoBox">Memo <span class="hint">(shop only: never printed or emailed)</span><textarea id="ceMemo" rows="3"></textarea></label>
   <div class="err" id="ceErr" role="alert"></div>
   <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px"><button class="btn quiet" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="save">Save</button></div>
+</form></dialog>
+<dialog id="hcLookupDlg" class="pay" aria-labelledby="hcLookupTitle"><form>
+  <h2 id="hcLookupTitle">Check a Helcim request</h2>
+  <p class="owed-line">This lookup leaves Ledger unchanged.</p>
+  <label>Helcim invoice number<input id="hcNumber" maxlength="40" autocomplete="off" required></label>
+  <p id="hcResult" role="status" style="white-space:pre-line;margin:12px 0"></p>
+  <div style="display:flex;justify-content:flex-end;gap:8px">
+    <button class="btn quiet" type="button" id="hcClose">Close</button>
+    <button class="btn primary" type="submit" id="hcFind">Look up</button>
+  </div>
 </form></dialog>
 <dialog id="payDlg" class="pay"><form method="dialog"><h2 id="payTitle">Take payment</h2>
   <div class="owed-line" id="payOwed"></div>

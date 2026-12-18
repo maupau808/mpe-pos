@@ -6,6 +6,8 @@
  *   payLink (History only, optional): { url, canAdd, add: async () => ({ url } | { error }), startMessage: url => message }. url set: shows the
  *     link + Copy. No url and canAdd: an "Add pay link" button above the attachment line; add() creates the link, then the message gets it
  *     (untouched message = startMessage(url); edited = the pay lines appended, worded by startMessage so email-draft.js stays the one source).
+ *   With payLink.options, add(options) creates the link and setIncluded(on, options) rebuilds the draft and attachment.
+ *   Both return { message, pages } with add also returning url. hostedOptions is the configured Helcim checkout.
  *   people (optional): [{ name, email }], the customer's people (report dde9e85d); two or more show as picks under To that add or take out that address.
  *   aliases (optional): [{ email, name, signature }], the account's send-as addresses from Gmail; more than one shows a From picker (last pick kept per computer).
  *   fields: { from (the From header), to, cc, bcc, subject, message, text, html }   resolves { sent: true, to } or null when closed.
@@ -66,6 +68,11 @@
 .mew .hdr b{color:#202c24;font-weight:600}
 .mew .body{display:block;width:100%;height:260px;border:0}
 .mew .pay{background:#e8f2eb;border:1px solid #cfe3d5;border-radius:6px;padding:8px 10px;display:flex;align-items:center;gap:10px;font-size:13px;color:#4f5d52}
+.mew .pay{flex-wrap:wrap}
+.mew .pay .methods{display:flex;flex-wrap:wrap;gap:8px 16px;width:100%}
+.mew .pay label{display:flex;gap:6px;align-items:center;color:#202c24}
+.mew .pay input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:#24683a}
+.mew .pay .hint{flex:1;min-width:180px}
 .mew .pay .u{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#202c24}
 .mew .pay .btn{height:32px;padding:0 12px}
 .mew .att{font-size:13px;font-weight:600;color:#4f5d52}
@@ -187,7 +194,64 @@
       payEl.innerHTML = url ? `<span>Pay link</span><span class="u" title="${esc(url)}">${esc(url)}</span><button type="button" class="btn" data-a="copylink">Copy</button>`
         : '<span class="u">Lets the customer pay online. Adds the link and the card fee note to the message.</span><button type="button" class="btn addlink" data-a="addlink">Add pay link</button>';
     }
-    if (payEl) payRow(pl.url);
+    // History supplies the confirmed hosted methods. Never offer a link with a different checkout.
+    const methods = pl?.options && { ...pl.options };
+    let activeUrl = pl?.url || '', included = !!activeUrl || !!pl?.autoInclude;
+    // Never carry an old invoice link across an edit, a disabled integration or a new payment request.
+    const savedUrl = saved?.paymentUrl;
+    const canChoose = () => methods.ach && methods.card;
+    const paymentNote = () => root.helcimPayLines('link', methods).split('\n')[1];
+    function paymentControls() {
+      const box = (key, title, checked, locked) =>
+        `<label><input type="checkbox" data-method="${key}"${checked ? ' checked' : ''}${locked ? ' disabled' : ''}>${title}</label>`;
+      const locked = !!activeUrl, hosted = pl.hostedOptions;
+      const matches = hosted && !!hosted.ach === !!methods.ach && !!hosted.card === !!methods.card;
+      const explanation = !methods.ach && !methods.card ? 'Choose a payment method.'
+        : !hosted ? 'Confirm the Helcim invoice methods in POS Settings.'
+        : !matches ? 'Match the payment methods in Helcim and POS Settings before adding a link.' : '';
+      payEl.innerHTML = box('include', 'Include payment link', included, busy)
+        + (included ? `<div class="methods">
+          ${box('ach', 'Bank transfer (ACH)', methods.ach, busy || locked)}
+          ${box('card', 'Credit card', methods.card, busy || locked)}
+          ${box('feeSaver', 'Customer pays card fee', methods.feeSaver, busy || locked || !canChoose())}
+          </div>` + (locked ? `<span class="u" title="${esc(activeUrl)}">${esc(activeUrl)}</span><button type="button" class="btn" data-a="copylink">Copy</button>`
+          : `<span class="hint">${esc(explanation || paymentNote())}</span><button type="button" class="btn addlink" data-a="addlink"${busy || explanation ? ' disabled' : ''}>${busy ? 'Adding link…' : 'Add pay link'}</button>`) : '');
+    }
+    function updatePayment(out, show) {
+      const here = field('message').value;
+      const block = root.helcimPayLines(activeUrl, methods);
+      const next = out.message || (show ? start.message + '\n\n' + block : start.message.replace(block, '').trimEnd());
+      if (here === start.message) field('message').value = next;
+      else if (!show) field('message').value = here.replace(block, '').replaceAll(activeUrl, '').trimEnd();
+      else if (!here.includes(activeUrl)) field('message').value = here.trimEnd() + '\n\n' + block;
+      start.message = next;
+      if (out.pages) pages.forEach((f, i) => { if (out.pages[i]) f.srcdoc = out.pages[i]; });
+      included = show;
+      preview();
+    }
+    async function changeInclusion(show) {
+      if (!activeUrl) { included = show; paymentControls(); return; }
+      busy = true; paymentControls();
+      try {
+        const out = await pl.setIncluded(show, methods);
+        if (!out || out.error) throw new Error(out?.error || 'Could not update the invoice.');
+        updatePayment(out, show);
+      } catch (e) { err(e.message); }
+      finally { busy = false; paymentControls(); }
+    }
+    if (payEl && methods) {
+      paymentControls();
+      if (saved?.paymentIncluded === false && activeUrl && savedUrl === activeUrl) changeInclusion(false);
+      payEl.addEventListener('change', e => {
+        const key = e.target.dataset.method;
+        if (busy || !key) return;
+        if (key === 'include') return changeInclusion(e.target.checked);
+        methods[key] = e.target.checked;
+        if (!canChoose()) methods.feeSaver = false;
+        paymentControls();
+        payEl.querySelector(`[data-method="${key}"]`).focus();
+      });
+    } else if (payEl) payRow(pl.url);
     // The lines startMessage adds for a link (found by comparing with and without), so the wording stays in email-draft.js.
     function payLines(url) {
       const a = String(pl.startMessage(url)), b = String(pl.startMessage(''));
@@ -198,8 +262,15 @@
     async function addLink(btn) {
       busy = true; err(''); btn.disabled = true; btn.textContent = 'Adding link…';
       let out;
-      try { out = await pl.add(); } catch (x) { out = { error: (x && x.message) || 'That did not go through.' }; }
+      if (methods) paymentControls();
+      try { out = await pl.add(methods); } catch (x) { out = { error: (x && x.message) || 'That did not go through.' }; }
       busy = false;
+      if (methods) {
+        if (out?.url) { activeUrl = out.url; updatePayment(out, true); }
+        else err(out?.error || 'Could not add the pay link.');
+        paymentControls();
+        return;
+      }
       if (!out || !out.url) { btn.disabled = false; btn.textContent = 'Add pay link'; return err(`The pay link was not added. ${(out && out.error) || ''} Nothing changed.`.replace(/\s+/g, ' ')); }
       const untouched = field('message').value === start.message;
       if (pl.startMessage) {
@@ -242,15 +313,19 @@
         if (a === 'restart') { fill(start); picksOn(); showCc(false); if (opts.key) dropSaved(opts.key); savedNote(0); clean = JSON.stringify(values()); preview(); }
         if (a === 'save') {
           const at = Date.now();
-          if (!opts.key || !writeSaved(opts.key, { ...values(), savedAt: at })) return err('The draft could not be saved on this computer.');
+          if (savedUrl && savedUrl !== activeUrl && field('message').value.includes(savedUrl)) return err('This draft has an old payment link. Remove it before saving.');
+          if (!opts.key || !writeSaved(opts.key, { ...values(), ...(methods ? { paymentIncluded: included, paymentUrl: activeUrl } : {}), savedAt: at })) return err('The draft could not be saved on this computer.');
           clean = JSON.stringify(values()); savedNote(at); err('');
         }
         if (a === 'send') {
           const v = values(), why = wrongAccount(opts) || check(v);
           if (why) return err(why);
+          if (savedUrl && savedUrl !== activeUrl && v.message.includes(savedUrl)) return err('This draft has an old payment link. Remove it before sending.');
+          if (methods && included && !activeUrl) return err('Add the pay link or turn off Include payment link.');
+          if (methods && activeUrl && included !== v.message.includes(activeUrl)) return err('Check the payment link in the message before sending.');
           const mail = mailOf(v);
           const list = k => root.parseEmailList(v[k]).list.join(', ');
-          busy = true; err('');
+          busy = true; err(''); if (methods) paymentControls();
           const btn = $('[data-a="send"]'); btn.disabled = true; btn.textContent = 'Sending…';
           d.querySelectorAll('.btn').forEach(b => { b.disabled = true; });
           try {
@@ -261,6 +336,7 @@
           } catch (x) {
             busy = false;
             d.querySelectorAll('.btn').forEach(b => { b.disabled = false; });
+            if (methods) paymentControls();
             btn.textContent = 'Send';
             err(`It did not send. ${(x && x.message) || ''} Nothing was lost; try again.`.replace(/\s+/g, ' '));
           }

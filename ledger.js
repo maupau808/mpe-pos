@@ -400,7 +400,7 @@
         rounding: m2(cents(r.total) - cents(subtotal) - cents(tax) - cents(cardFee) + cents(split.discount)), total: m2(r.total),
         ...(split.discount > 0 ? { discount_after_tax: m2(split.discount), ...(split.percent ? { discount_after_tax_percent: split.percent } : {}) } : {}) },
       ...(opts && opts.review && (r.kind === 'receipt' || r.kind === 'invoice') ? { review: true } : {}),
-      ...(opts && opts.payLink && r.kind === 'invoice' ? { pay_link: true } : {}), // has a live pay link: the footer offers it
+      ...(opts && opts.payLink && r.kind === 'invoice' ? { pay_link: true, ...(opts.paymentOptions ? { pay_options: opts.paymentOptions } : {}) } : {}), // has a live pay link: the footer offers it
       // A receipt with a typed serial prints a shop copy with the warranty form, as the register does (Trevor, 2026-11-03).
       ...(r.kind === 'receipt' && r.items.some(i => i.pn !== 'Note' && (i.serials || []).some(x => s(x) && !s(i.desc).toUpperCase().includes(x))) ? { warranty: true } : {}),
     };
@@ -421,12 +421,18 @@
 
   // Add pay link: Helcim makes the invoice, then ONE 'paylink' mark (note = url|helcimInvoiceId) goes on the Payments tab so every
   // computer shows the link. Resolves { ok, url } or { ok: false, message }; nothing is written on a Helcim error.
-  async function addPayLink(h, r) {
+  function canReusePayLink(r, link, settings) {
+    if (!link?.url || isQbo(r) || r.kind !== 'invoice' || !UNPAID.has(r.state) || cents(r.balance) !== cents(r.total)) return false;
+    const options = link.paymentOptions;
+    if (!settings) return !options; // legacy app and legacy mark only
+    return !!options && settings.enabled !== false && settings.ach === options.ach && settings.card === options.card;
+  }
+  async function addPayLink(h, r, paymentOptions) {
     let out;
-    try { out = await h.helcim.payLink({ txnId: r.txnId, number: r.number, total: Number(r.total), name: s(r.name).slice(0, 120), company: s(r.company).slice(0, 120) }); } // main rejects bad input (thrown): caught below
+    try { out = await h.helcim.payLink({ paymentOptions, txnId: r.txnId, number: r.number, total: Number(r.total), name: s(r.name).slice(0, 120), company: s(r.company).slice(0, 120) }); } // main rejects bad input (thrown): caught below
     catch (_) { out = null; }
     if (!out || !out.ok || !s(out.url)) return { ok: false, message: s(out && out.message) || 'Helcim did not answer. Try again.' };
-    await h.appendPaymentRows([L.buildMarkRow({ kind: 'paylink', txnId: r.txnId, invoice_number: r.number, note: `${out.url}|${out.helcimInvoiceId}`, place: h.place || '' })]);
+    await h.appendPaymentRows([L.buildMarkRow({ kind: 'paylink', paymentOptions, txnId: r.txnId, invoice_number: r.number, note: `${out.url}|${out.helcimInvoiceId}`, place: h.place || '' })]);
     return { ok: true, url: out.url };
   }
   // Ask Helcim about the open invoices that have a link, once; record what it reports. Called only on opening the Invoices list
@@ -434,11 +440,17 @@
   // Returns { skipped } or { looks: {txnId: sentence}, added: rows written }; a number or amount that does not fit is a "look", never written.
   const STALE_LOOK = 'Helcim payment needs a look';
   // stale(record): the link is out of date (L.payLinkStale). Helcim is still asked, but nothing is written for it: anything it reports is a look.
-  async function helcimPickup(h, records, payRows, paylinks, state, now, force, stale = () => false) {
+  async function helcimPickup(h, records, payRows, paylinks, state, now, force, stale = () => false, autoRecord = true) {
     if (!h || !h.helcim) return { skipped: true, looks: {}, added: 0 };
     if (!force && state.at && now - state.at < HELCIM_RECHECK_MS) return { skipped: true, looks: {}, added: 0 };
-    const open = records.filter(r => r.kind === 'invoice' && UNPAID.has(r.state) && !isQbo(r) && (paylinks[r.txnId] || paylinks[r.number]));
-    if (!open.length) return { looks: {}, added: 0 };
+    const eligible = records.filter(r => r.kind === 'invoice' && (UNPAID.has(r.state) || (r.paymentsLive || []).some(o => o.method === 'helcim_ach')) && !isQbo(r) && (paylinks[r.txnId] || paylinks[r.number]));
+    if (!eligible.length) return { looks: {}, added: 0 };
+    // Each invoice can consume three of Helcim's 100 calls/minute. Rotate across paid ACH
+    // invoices too, always including the invoice whose status was explicitly requested.
+    const offset = eligible.length > 30 ? (state.offset || 0) % eligible.length : 0;
+    const open = eligible.slice(offset, offset + 30);
+    const target = eligible.find(r => r.txnId === state.target);
+    if (target && !open.includes(target)) open.unshift(target);
     const idOf = r => (paylinks[r.txnId] || paylinks[r.number]).helcimInvoiceId;
     state.at = now;
     let res;
@@ -451,20 +463,29 @@
     try {
       const freshRows = await h.readPayments();
       const fm = await L.create({ txnRows: await h.readTransactions(), paymentRows: freshRows, today: h.honoluluToday ? h.honoluluToday() : undefined, yKnown: yKnownOf(h) });
-      fresh = { rows: freshRows, byId: new Map(fm.records.map(x => [x.txnId, x])) };
+      fresh = { rows: freshRows, marks: L.parseMarks(freshRows), byId: new Map(fm.records.map(x => [x.txnId, x])) };
     } catch (_) { state.at = 0; return { looks: {}, added: 0, error: 'Could not read the Payments tab.' }; }
-    const rows = [], looks = {};
+    const rows = [], looks = {}, statuses = {};
+    let returned = 0;
     for (const old of open) {
       const r = fresh.byId.get(old.txnId);
-      if (!r || !UNPAID.has(r.state)) continue; // paid or cancelled meanwhile
+      if (!r || (!UNPAID.has(r.state) && !(r.paymentsLive || []).some(o => o.method === 'helcim_ach'))) continue;
+      const link = fresh.marks.paylinks[r.txnId] || fresh.marks.paylinks[r.number];
+      if (!link || link.helcimInvoiceId !== idOf(old)) { looks[r.txnId] = STALE_LOOK; continue; }
       const id = idOf(old), got = (res.results || {})[id];
       const out = L.helcimPaymentRows(r, got && got.ok ? { ...got, helcimInvoiceId: id } : got || { ok: false }, fresh.rows, h.place || '', now);
-      if (stale(r)) { looks[r.txnId] = out.rows.length || out.needsLook ? STALE_LOOK : ''; continue; }
-      rows.push(...out.rows);
+      statuses[r.txnId] = '';
+      if (stale(r) || L.payLinkStale(r, fresh.marks)) { looks[r.txnId] = out.rows.length || out.needsLook ? STALE_LOOK : ''; continue; }
+      if (autoRecord) {
+        rows.push(...out.rows);
+        if (out.returned) returned += out.rows.length;
+      }
+      statuses[r.txnId] = !autoRecord && out.rows.length && !out.returned ? 'Payment confirmed in Helcim, not recorded' : out.status || '';
       looks[r.txnId] = out.needsLook;
     }
     if (rows.length) { try { await h.appendPaymentRows(rows); } catch (e) { state.at = 0; throw e; } }
-    return { looks, added: rows.length };
+    state.offset = (offset + 30 >= eligible.length) ? 0 : offset + 30;
+    return { looks, statuses, returned, added: rows.length, checked: open.length, total: eligible.length };
   }
 
   // UI memory: in memory for tab switches, sessionStorage for a reload. Storage may be missing or throw.
@@ -721,6 +742,7 @@
     try { rows = await h.readTransactions(); } catch (_) { throw new Error('Could not check that this document is still current. Try again.'); }
     const at = (rows || []).findIndex(row => String(row[0]).toLowerCase() === 'txn' && String(row[1]) === r.txnId);
     if (at < 0 || !L.transactionRowsMatch(rows.slice(at, L.transactionBlockEnd(rows, at, r.txnId)), r.fingerprint)) throw new Error('This document changed. Close and open Email again.');
+    return rows;
   }
   // The customer form in the panel during an edit (D14). Its state lives in st.edit.cust so a redraw never loses what was typed; the HTML is rebuilt from it.
   const CUST_LABELS = { company: 'Company', name: 'Contact', phone: 'Phone', email: 'Email', street: 'Street', city: 'City', region: 'State', zip: 'Zip' };
@@ -1101,8 +1123,19 @@
     const live = L.livePayments(L.parsePayments(payRows));
     return live.filter(p => p.method === 'credit_given' && !p.txnId && L.resolveCredit(p.customer, ctx) === key).sort((a, b) => lt(b.recorded_at, a.recorded_at))[0] || null;
   }
-  const pure = { fmtDList, qboOneOutcome, qboMergeOne, QBO_ONE_TEXT, colsDefault, colsClamp, COLS_KEY, LOCK, STALE_LOOK, editTitleHtml, editRailHtml, docLineHtml, custCardHtml, peopleHtml, memoHtml, memoKey, memoFields, memoFirstLine, custNameHtml, customerRef, railTopHtml, railMoneyHtml, canEditDue, dueEditHtml, checkDue, dueRows, canEditDate, dateEditHtml, checkDate, dateRows, driveNote, orderNoteHtml, noteKey, checkNote, noteRows, qboRefreshHtml, HIDE_CANCELLED_MS, ARCHIVE_DAYS, cancelGone, nextHideAt, keepSelection, groupOpen, openRows, menuItems, reviewSwitchHtml, timelineHtml, emailPayLink, PAY_TOKEN, CREDIT_FROM, creditDue, creditText, creditPill, giveCreditRows, takeCredit, moveCredits, lastGiven, editFlow, followUpRuns, followUpText, railActsHtml, SALES_SUBS, MISSING_FIELDS, documentUnchanged, nextSelection, custEditStart, custEditModel, custEditHtml, custSuggest, custPick, custTyped, PICK_LOCK, CUST_KEYS, customerPatch, customerChange, editOutcomeText, qboSavable, qboBulkList, qboPatch, qboOutcome, qboEndText, makeToast, qboMissingOf, qboWeekOf, qboWeekText, qboMissingRows, qboMissingLabel, QBO_MISSING_UI, txnBlock, qboSaveBar, runQboSave, qboAsOf, qboBar, runQboRefresh, qboLoader, qboNote, byNewest, TAX_RATE, SECTIONS, INVOICE_SUBS, QUOTE_SUBS, METHOD_LABEL, decorate, statusOf, buildView, subCounts, actionsFor, FILTERS, checkAmount, filterRecords,
-    buildCustomerView, customerSource, customerBalance, newInvoiceTxn, historyFor, requestFromRecord, factsFromRequest: L.factsFromRequest, documentPages: L.documentPages, paymentRowsFor, addPayLink, helcimPickup, HELCIM_RECHECK_MS, loadUi, saveUi, placeOf, money, fmtD };
+  function helcimLookupText(result) {
+    if (!result?.ok) return result?.message || 'Could not check this request in Helcim.';
+    const lines = [result.invoiceNumber + ' · ' + money(result.amount), 'Helcim status: ' + result.status];
+    const labels = { pending: 'pending', processing: 'processing', cleared: 'cleared', returned: 'returned', declined: 'declined', cancelled: 'cancelled' };
+    for (const tx of result.achTxns || []) lines.push('ACH ' + (labels[tx.state] || 'unconfirmed') + ' · ' + money(tx.amount));
+    for (const tx of result.cardTxns || []) lines.push('Card approved · ' + money(tx.amount));
+    if (result.achError) lines.push('ACH unconfirmed. ' + result.achError);
+    if (result.status === 'PAID' && !result.achTxns?.length && !result.cardTxns?.length) lines.push('Payment method and clearance unconfirmed.');
+    return lines.join('\n');
+  }
+
+  const pure = { helcimLookupText, fmtDList, qboOneOutcome, qboMergeOne, QBO_ONE_TEXT, colsDefault, colsClamp, COLS_KEY, LOCK, STALE_LOOK, editTitleHtml, editRailHtml, docLineHtml, custCardHtml, peopleHtml, memoHtml, memoKey, memoFields, memoFirstLine, custNameHtml, customerRef, railTopHtml, railMoneyHtml, canEditDue, dueEditHtml, checkDue, dueRows, canEditDate, dateEditHtml, checkDate, dateRows, driveNote, orderNoteHtml, noteKey, checkNote, noteRows, qboRefreshHtml, HIDE_CANCELLED_MS, ARCHIVE_DAYS, cancelGone, nextHideAt, keepSelection, groupOpen, openRows, menuItems, reviewSwitchHtml, timelineHtml, emailPayLink, PAY_TOKEN, CREDIT_FROM, creditDue, creditText, creditPill, giveCreditRows, takeCredit, moveCredits, lastGiven, editFlow, followUpRuns, followUpText, railActsHtml, SALES_SUBS, MISSING_FIELDS, documentUnchanged, nextSelection, custEditStart, custEditModel, custEditHtml, custSuggest, custPick, custTyped, PICK_LOCK, CUST_KEYS, customerPatch, customerChange, editOutcomeText, qboSavable, qboBulkList, qboPatch, qboOutcome, qboEndText, makeToast, qboMissingOf, qboWeekOf, qboWeekText, qboMissingRows, qboMissingLabel, QBO_MISSING_UI, txnBlock, qboSaveBar, runQboSave, qboAsOf, qboBar, runQboRefresh, qboLoader, qboNote, byNewest, TAX_RATE, SECTIONS, INVOICE_SUBS, QUOTE_SUBS, METHOD_LABEL, decorate, statusOf, buildView, subCounts, actionsFor, FILTERS, checkAmount, filterRecords,
+    buildCustomerView, customerSource, customerBalance, newInvoiceTxn, historyFor, requestFromRecord, factsFromRequest: L.factsFromRequest, documentPages: L.documentPages, paymentRowsFor, canReusePayLink, addPayLink, helcimPickup, HELCIM_RECHECK_MS, loadUi, saveUi, placeOf, money, fmtD };
 
   // ------------------------------------------------------------------ page
   // A saved document shows without waiting for the next sheet read. The register writes localStorage 'mpe_print_history' on every save,
@@ -1146,12 +1179,12 @@
     const ui = store ? loadUi(store) : { ...DEFAULT_UI, closed: [], opened: [] };
     const st = { phase: 'loading', model: null, records: [], payRows: [], custRows: [], qboCustomers: [], cust: null, custRev: 0, recLimit: 100, backTo: '', marks: { drafts: {}, edits: {} }, local: { drafts: {} },
       today: '', busy: '', edit: null, template: null, docKey: '', pages: null, docErr: '',
-      qbo: null, qboVersion: '', qboAt: 0, qboBusy: false, qboWarned: false, qboAgain: false, helcimOk: false, helcimP: null, helcimAt: { at: 0 }, helcimBusy: false, helcimWhen: 0, looks: {}, qboRun: null, qboTried: false, qboGenerated: '', refreshing: false, refreshFailed: false, rev: 0, limit: PAGE, view: null, loadOn: 0, loadSeq: 0, noteEdits: {} };
+      qbo: null, qboVersion: '', qboAt: 0, qboBusy: false, qboWarned: false, qboAgain: false, helcimOk: false, helcimAt: { at: 0 }, helcimBusy: false, helcimWhen: 0, looks: {}, hcStatuses: {}, qboRun: null, qboTried: false, qboGenerated: '', refreshing: false, refreshFailed: false, rev: 0, limit: PAGE, view: null, loadOn: 0, loadSeq: 0, noteEdits: {} };
     const host = () => root.MPELedgerHost;
     const memoOn = () => !!(host() && host().memoReady && host().memoReady()); // an app that cannot read Customers column K shows no memo
     const shop = () => host() && host().shopSettings;
     const reviewOn = () => !!shop() && shop().get('review_qr') === 'on';
-    const requestOf = r => requestFromRecord(r, { review: reviewOn(), payLink: !!linkFor(r) });
+    const requestOf = r => requestFromRecord(r, { review: reviewOn(), payLink: !!linkFor(r), paymentOptions: linkMark(r)?.paymentOptions });
     // Review QR: shows the new state at once here; the row goes to the Settings tab in the background (other computers within 5 minutes).
     function reviewToggle() {
       const ss = shop();
@@ -1230,7 +1263,7 @@
       draw();
       loadQbo();
       if (st.want && st.phase === 'ready') showSale(st.want);
-      if (st.phase === 'ready') { helcimReady(); helcimCheck(false); }
+      if (st.phase === 'ready') { if (ui.section === 'invoices') helcimCheck(false); else helcimReady(); }
     }
     function setRecords(list) { st.records = decorate(list); st.rev++; st.view = null; }
     const frameHidden = () => { try { return !!(root.frameElement && root.frameElement.hidden); } catch (_) { return false; } }; // the website's History iframe
@@ -1244,30 +1277,38 @@
       done: () => { if (st.phase === 'ready') { draw(); if (st.want) showSale(st.want, true); } },
     });
 
-    // Helcim (app only): ask once on load whether the app has a Helcim token; History shows no Helcim buttons otherwise.
-    const rawLink = r => { const p = (st.marks.paylinks || {})[r.txnId] || (st.marks.paylinks || {})[r.number]; return p ? p.url : ''; };
+    // Read local settings again on opening Invoices or an invoice email so changes apply immediately.
+    const linkMark = r => (st.marks.paylinks || {})[r.txnId] || (st.marks.paylinks || {})[r.number];
+    const rawLink = r => linkMark(r)?.url || '';
     const staleLink = r => !!rawLink(r) && L.payLinkStale(r, st.marks);
-    const linkFor = r => (staleLink(r) ? '' : rawLink(r)); // a stale link (R5) is never emailed; Add pay link offers a new one
+    const linkFor = r => (!st.helcimOk || !canReusePayLink(r, linkMark(r), st.hcSettings) || staleLink(r) ? '' : rawLink(r)); // a stale link (R5) is never emailed; Add pay link offers a new one
     const helcimState = r => ({ connected: st.helcimOk, link: linkFor(r) });
-    function helcimReady() {
+    async function helcimReady() {
       const h = host();
-      if (!h || !h.helcim) { st.helcimOk = false; st.helcimP = null; st.helcimHost = null; return Promise.resolve(false); }
-      if (st.helcimHost !== h) { st.helcimHost = h; st.helcimP = null; st.helcimOk = false; } // a different host (fixture) asks again
-      if (!st.helcimP) st.helcimP = Promise.resolve().then(() => h.helcim.ready()).then(x => !!(x && x.connected), () => false).then(ok => { st.helcimOk = ok; if (ok && st.phase === 'ready') draw(); return ok; });
-      return st.helcimP;
+      let info;
+      try { info = await h?.helcim?.ready(); } catch (_) { info = null; }
+      if (h !== host()) return false;
+      const changed = st.helcimOk !== !!info?.connected;
+      st.helcimOk = !!info?.connected;
+      st.hcSettings = info?.settings;
+      if (changed && st.phase === 'ready') draw();
+      return st.helcimOk;
     }
     // On opening the Invoices list (force = false, at most once per 10 minutes) and on Check Helcim (force): record what Helcim reports.
     async function helcimCheck(force) {
-      if ((ui.section !== 'invoices' && !force) || st.helcimBusy || !(await helcimReady())) return;
+      if ((ui.section !== 'invoices' && !force) || st.helcimBusy || !(await helcimReady()) || st.helcimBusy) return;
       st.helcimBusy = true; drawHelcimBar();
       try {
-        const out = await helcimPickup(host(), st.records, st.payRows, st.marks.paylinks || {}, st.helcimAt, Date.now(), force, staleLink);
+        st.helcimAt.target = force ? ui.sel : '';
+        const out = await helcimPickup(host(), st.records, st.payRows, st.marks.paylinks || {}, st.helcimAt, Date.now(), force, staleLink, st.hcSettings?.autoRecord !== false);
         if (!out.skipped) {
-          st.helcimWhen = Date.now();
+          st.helcimWhen = out.error ? 0 : Date.now();
+          st.helcimCount = out.total > out.checked ? ' (' + out.checked + ' of ' + out.total + ')' : '';
           Object.assign(st.looks, out.looks);
+          Object.assign(st.hcStatuses, out.statuses);
           if (out.error) toast('Helcim could not be checked. ' + out.error);
-          else if (out.added) { st.helcimBusy = false; await load(); toast(`Helcim payment recorded on ${out.added} invoice${out.added === 1 ? '' : 's'}.`); }
-          else if (force) toast('Helcim checked. Nothing new.');
+          else if (out.added) { st.helcimBusy = false; await load(); toast(out.returned ? 'ACH returned. Check the invoice balance.' : 'Helcim payment recorded.'); }
+          else if (force) toast(Object.values(out.looks).find(Boolean) || Object.values(out.statuses).find(Boolean) || 'Helcim checked. Nothing new.');
         }
       } catch (_) { toast('Helcim could not be checked. Nothing was recorded.'); }
       st.helcimBusy = false; draw();
@@ -1278,7 +1319,8 @@
       if (el.hidden) return;
       const min = st.helcimWhen ? Math.floor((Date.now() - st.helcimWhen) / 60000) : -1;
       el.innerHTML = `<button class="btn quiet" data-act="hcCheck"${st.helcimBusy ? ' disabled' : ''}>${st.helcimBusy ? 'Checking Helcim…' : 'Check Helcim'}</button>`
-        + (min >= 0 && !st.helcimBusy ? `<span>${min < 1 ? 'Checked just now' : `Checked ${min} min ago`}</span>` : '');
+        + (host()?.helcim?.lookup ? '<button class="btn quiet" data-act="hcLookup">Look up request</button>' : '')
+        + (min >= 0 && !st.helcimBusy ? `<span>${min < 1 ? 'Checked just now' : `Checked ${min} min ago`}${st.helcimCount || ''}</span>` : '');
     }
     // The "QuickBooks as of" line, amber when stale, with the Mac's Refresh button or "Refresh on the Mac" on the others.
     function drawQbo() {
@@ -1441,7 +1483,8 @@
     function rowHtml(r) {
       const paid = r.kind === 'invoice' && r.state === 'paid'; // fully paid: a check mark replaces the Sent tag (report 8262d05c)
       const owing = r.kind === 'invoice' && UNPAID.has(r.state); // the due status takes the time's place on the date line (Trevor, Nov 6)
-      const when = [fmtDList(r.date, st.today), owing ? '' : fmtT(r.time)].filter(Boolean).join(' · ');
+      const hc = st.helcimOk && r.kind === 'invoice' && (st.looks[r.txnId] ? (st.looks[r.txnId] === 'ACH returned' ? 'ACH returned' : 'Needs a look') : st.hcStatuses[r.txnId]);
+      const when = [fmtDList(r.date, st.today), hc || (owing ? '' : fmtT(r.time))].filter(Boolean).join(' · ');
       // Type spot (Trevor, Nov 2): only Cancelled, Repair, Invoice or Quote, in that order; a sale shows nothing. Labor makes it Repair.
       const repair = (r.items || []).some(i => /labor/i.test(i.pn) || /labor/i.test(i.desc));
       const kind = r.state === 'cancelled' ? '<b class="k-cancel">Cancelled</b>' : repair ? '<b class="k-repair">Repair</b>' : r.kind === 'receipt' ? '' : `<b class="k-doc">${esc(KIND_LABEL[r.kind])}</b>`;
@@ -1526,13 +1569,16 @@
       const sent = sentOf(r);
       const stale = (r.kind === 'invoice' || r.kind === 'quote') && !isQbo(r) ? L.emailedChangedSince(r, st.marks) : '';
       const acts = actionsFor(r, !!(host() && host().downloadPdf), helcimState(r)).filter(a => a.act !== 'retype' || typeChoices(r).length);
-      const qn = qboNote(r), look = r.kind === 'invoice' && UNPAID.has(r.state) ? st.looks[r.txnId] : '';
+      const qn = qboNote(r), look = r.kind === 'invoice' && st.helcimOk ? st.looks[r.txnId] : '';
       const key = credits() && !r.qboBuyer ? L.creditKey(r, ctx()) : ''; // the customer on this sale, for its credit tag and Give credit
       // What used to be pills: quiet lines under the money, a dot only for what needs attention.
       const notes = [awaitingPickup(r) && { text: 'Presold, awaiting pickup', tone: 'warn' }, creditDue(r) && { text: creditDue(r), tone: 'late' },
         r.movedText && { text: r.movedText, tone: 'ok' }, pendingIds().has(r.txnId) ? { text: 'Saved on this computer, not shared yet' } : parkedIds().has(r.txnId) && { text: 'Last change needs a look', tone: 'late' },
         qn && { text: qn, tone: r.qboRefused ? 'late' : '' }, stale ? { text: `Emailed ${fmtD(stale)}, changed since`, tone: 'warn' } : sent ? { text: `Emailed ${fmtD(sent)}` } : draft && { text: `Draft made ${fmtD(draft)}` },
+        st.helcimOk && r.kind === 'invoice' && rawLink(r) && UNPAID.has(r.state) && !staleLink(r) && !linkFor(r) &&
+          { text: cents(r.balance) !== cents(r.total) ? 'Pay link withheld after partial payment' : 'Check payment methods in Helcim before adding a new link', tone: 'warn' },
         r.kind === 'invoice' && staleLink(r) && { text: 'Pay link needs a new link: the total changed', tone: 'warn' },
+        st.helcimOk && !look && st.hcStatuses[r.txnId] && { text: st.hcStatuses[r.txnId] },
         look && { text: look === STALE_LOOK ? STALE_LOOK : 'Needs a look: ' + look, tone: 'late' }].filter(Boolean);
       if (st.dueEdit && st.dueEdit.txnId !== r.txnId) st.dueEdit = null; // another record: the due date box closes
       if (st.dateEdit && st.dateEdit.txnId !== r.txnId) st.dateEdit = null;
@@ -1653,6 +1699,12 @@
     const editBusy = f => !!(f.asked || (f.state && f.state.saving));
 
     // The document, filled from document-template.html exactly as the app prints it, scaled to the middle column.
+    async function renderPages(request) {
+      const h = host();
+      if (h.renderDocument) return h.renderDocument(request);
+      if (!st.template) st.template = await readText('document-template.html');
+      return L.documentPages(request, root.MPEDocumentRenderer, st.template, h.documentSettings);
+    }
     async function drawDocument(r) {
       const request = requestOf(r);
       const key = JSON.stringify(request);
@@ -1661,15 +1713,7 @@
       const paper = $('paper');
       paper.innerHTML = '<div class="empty">Loading the document…</div>';
       try {
-        const h = host();
-        let pages;
-        if (h.renderDocument) pages = await h.renderDocument(request);
-        else {
-          const R = root.MPEDocumentRenderer;
-          if (!R) throw new Error('no renderer');
-          if (!st.template) st.template = await readText('document-template.html');
-          pages = L.documentPages(request, R, st.template, h.documentSettings);
-        }
+        const pages = await renderPages(request);
         if (st.docKey !== key) return;
         st.pages = pages;
         paper.innerHTML = '<div class="fit"><iframe title="Document" sandbox="allow-same-origin" tabindex="-1"></iframe></div>';
@@ -1835,24 +1879,56 @@
     // Email: the shared email window (email-window.js). It sends only when a person presses Send. An invoice that has a pay link, or
     // can get one (the same rule as actionsFor's payLink), passes the window its pay link option: Add pay link lives only there.
     function emailWindow(r) {
-      const request = st.request || requestOf(r);
-      const url = r.kind === 'invoice' ? linkFor(r) : '', canAdd = actionsFor(r, false, helcimState(r)).some(a => a.act === 'payLink');
-      let prep = null;
-      // A link added in the window: the attached invoice is rebuilt so its footer offers the link too.
-      const add = async () => {
-        const out = await addPayLink(host(), r); if (!out.ok) return { error: out.message };
-        load(true);
-        try { const again = await host().emailPrepare(r, { ...request, pay_link: true }, out.url); if (prep && again.pages && again.pages[0]) prep.pages = again.pages; } catch (_) { /* keeps the page it had */ }
-        return { url: out.url, pages: prep && prep.pages };
-      };
       run('email', async () => {
-        let tok; [prep, tok] = await Promise.all([host().emailPrepare(r, request, url), !url && canAdd ? host().emailPrepare(r, request, PAY_TOKEN) : null]);
+        if (r.kind === 'invoice' && !isQbo(r)) await helcimReady();
+        const request = requestOf(r);
+        const url = r.kind === 'invoice' ? linkFor(r) : '', canAdd = actionsFor(r, false, helcimState(r)).some(a => a.act === 'payLink');
+        const settings = st.hcSettings;
+        const hostedOptions = settings && { ach: settings.ach, card: settings.card, feeSaver: settings.feeSaver };
+        const options = url ? linkMark(r)?.paymentOptions : hostedOptions;
+        let current = url, included = !!url;
+        const prep = await host().emailPrepare(r, request, url);
+        const setIncluded = async (on, paymentOptions) => {
+          const updated = { ...request, pay_link: on, pay_options: on ? paymentOptions : undefined };
+          const next = await host().emailPrepare(r, updated, on ? current : '');
+          if (!next.pages?.[0]) next.pages = (await renderPages(updated)).slice(0, 1);
+          if (!next.pages?.[0]) throw new Error('Could not rebuild the invoice.');
+          prep.pages = next.pages;
+          included = on;
+          return { message: next.message, pages: next.pages };
+        };
+        async function verifyBalance() {
+          const h = host();
+          const [txnRows, paymentRows] = await Promise.all([documentUnchanged(h, r), h.readPayments()]);
+          const model = await L.create({ txnRows, paymentRows, yKnown: yKnownOf(h) });
+          const live = model.records.find(x => x.txnId === r.txnId);
+          if (!live || !UNPAID.has(live.state) || cents(live.balance) !== cents(r.total) || cents(live.total) !== cents(r.total))
+            throw new Error('Invoice balance changed. Close and open Email again.');
+        }
+        const add = async paymentOptions => {
+          await verifyBalance();
+          const out = await addPayLink(host(), r, paymentOptions);
+          if (!out.ok) return { error: out.message };
+          current = out.url;
+          load(true);
+          return { url: current, ...await setIncluded(true, paymentOptions) };
+        };
+        const tok = !url && canAdd && !options ? await host().emailPrepare(r, request, PAY_TOKEN) : null;
+        const payLink = emailPayLink(r, url, canAdd, { plain: prep.message, token: tok && tok.message }, add);
+        if (payLink) Object.assign(payLink, { options, hostedOptions, autoInclude: !!settings?.autoInclude, setIncluded });
         st.busy = ''; draw();
         const out = await root.MPEEmailWindow.open({ ...prep, pages: prep.pages || (st.pages || []).slice(0, 1), key: r.txnId, heading: `Email ${KIND_LABEL[r.kind].toLowerCase()} ${r.number}`,
           cannotSend: prep.canSend ? '' : 'This app needs its update before it can send. The update installs by itself when the register is idle.',
-          payLink: emailPayLink(r, url, canAdd, { plain: prep.message, token: tok && tok.message }, add),
+          payLink,
           people: emailPeople((customers().list.find(c => c.records.includes(r)) || {}).people),
-          send: async f => { await documentUnchanged(host(), r); return host().sendEmail(r, prep, f); } });
+          send: async f => {
+            if (included) {
+              if (!(await helcimReady()) || st.hcSettings?.ach !== settings?.ach || st.hcSettings?.card !== settings?.card)
+                throw new Error('Helcim settings changed. Close and open Email again.');
+              await verifyBalance();
+            } else await documentUnchanged(host(), r);
+            return host().sendEmail(r, prep, f);
+          } });
         return out && out.sent ? `Sent to ${out.to}.` : '';
       });
     }
@@ -1934,6 +2010,31 @@
       if (k === 'qboSaveAll') return saveQboBuyers();
       if (k === 'qboMissing') { st.backTo = ''; Object.assign(ui, QBO_MISSING_UI, { sel: '', scroll: 0 }); $('q').value = ''; $('list').scrollTop = 0; return draw(); }
       if (k === 'qboRefreshOne') return refreshQboOne(r);
+      if (k === 'hcLookup') {
+        const dlg = $('hcLookupDlg'), field = $('hcNumber'), result = $('hcResult'), find = $('hcFind');
+        field.value = result.textContent = '';
+        find.disabled = field.disabled = false;
+        $('hcClose').onclick = () => dlg.close();
+        field.oninput = () => { result.textContent = ''; };
+        const form = field.form;
+        form.onsubmit = async e => {
+          e.preventDefault();
+          const number = field.value.trim();
+          if (!/^[A-Za-z0-9_-]{1,40}$/.test(number)) { result.textContent = 'Enter the Helcim invoice number.'; return; }
+          if (find.disabled) return;
+          find.disabled = field.disabled = true;
+          result.textContent = 'Checking Helcim…';
+          let response;
+          try { response = await host().helcim.lookup(number); } catch (_) { response = null; }
+          if (!dlg.open || form.onsubmit !== submit) return;
+          result.textContent = helcimLookupText(response);
+          find.disabled = field.disabled = false;
+          field.focus();
+        };
+        const submit = form.onsubmit;
+        dlg.showModal();
+        return field.focus();
+      }
       if (k === 'hcCheck') return helcimCheck(true);
       if (k === 'clearSearch') { ui.q = ''; $('q').value = ''; return draw(); }
       if (k === 'clearFilters') { ui.when = ui.src = ui.cShow = ui.cSort = ''; ui.invoiceWhen = ''; ui.sel = ''; return draw(); }

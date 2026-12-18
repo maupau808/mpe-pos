@@ -126,7 +126,7 @@
     const extras = { ...(po ? { po } : {}), ...(receivedBy ? { received_by: receivedBy } : {}), ...(request.type === 'invoice' && request.paid ? { paid: request.paid } : {}), ...(request.type === 'quote' && request.deposit ? { deposit: request.deposit } : {}),
       ...((request.type === 'invoice' || request.type === 'quote') && Array.isArray(request.payments) && request.payments.length ? { payments: request.payments } : {}),
       ...(request.review === true && (request.type === 'receipt' || request.type === 'invoice') ? { review: true } : {}),
-      ...(request.pay_link === true && request.type === 'invoice' ? { pay_link: true } : {}),
+      ...(request.pay_link === true && request.type === 'invoice' ? { pay_link: true, ...(request.pay_options ? { pay_options: request.pay_options } : {}) } : {}),
       ...(request.warranty === true && request.type === 'receipt' ? { warranty: true } : {}),
       ...(request.signature === true && (request.type === 'receipt' || request.type === 'quote') ? { signature: true } : {}) };
     const copies = renderer.copiesFor(request.type, extras);
@@ -372,7 +372,10 @@
     if (!MARKS[m.kind]) throw new Error('mark must be email_draft, email_sent, edit, cancel, uncancel, print, pdf, pdf_open, paylink, due or note');
     if ((m.kind === 'due' || m.kind === 'date') && s(m.note) && !validDay(s(m.note))) throw new Error((m.kind === 'due' ? 'due date' : 'date') + ' must be YYYY-MM-DD or empty'); // both kinds: note = a real day or ''
     const at = (now ? new Date(now) : new Date()).toISOString();
-    return [m.id ? s(m.id) : 'mark_' + Date.parse(at).toString(36) + Math.random().toString(36).slice(2, 8), s(m.invoice_number), s(m.txnId),
+    // Keep the url|id contract for older registers. Method flags belong only to this mark.
+    const id = m.id ? s(m.id) : 'mark_' + Date.parse(at).toString(36) + Math.random().toString(36).slice(2, 8);
+    const flags = m.kind === 'paylink' && m.paymentOptions ? '_methods_' + ['ach', 'card', 'feeSaver'].map(k => m.paymentOptions[k] ? 1 : 0).join('') : '';
+    return [id + flags, s(m.invoice_number), s(m.txnId),
       honoluluToday(at), '0.00', m.kind, m.kind === 'note' ? orderNoteText(m.note) : s(m.note), s(m.place), at, m.kind === 'due' || m.kind === 'date' || m.kind === 'note' ? m.kind : '', ''];
   }
   const BEFORE = 'before:';
@@ -413,8 +416,9 @@
       }
       const key = o.txnId || o.invoice_number, bucket = out[MARKS[o.method]];
       if (o.method === 'paylink') { // newest recorded_at wins; the timeline lists each one
-        const i = o.note.lastIndexOf('|'), prev = out.paylinks[key];
-        if (key && i > 0 && !(prev && prev.recorded_at > o.recorded_at)) out.paylinks[key] = { url: o.note.slice(0, i), helcimInvoiceId: o.note.slice(i + 1), recorded_at: o.recorded_at };
+        const i = o.note.lastIndexOf('|'), prev = out.paylinks[key], flags = /_methods_([01]{3})$/.exec(o.payment_id);
+        if (key && i > 0 && !(prev && prev.recorded_at > o.recorded_at)) out.paylinks[key] = { url: o.note.slice(0, i), helcimInvoiceId: o.note.slice(i + 1), recorded_at: o.recorded_at,
+          ...(flags ? { paymentOptions: { ach: flags[1][0] === '1', card: flags[1][1] === '1', feeSaver: flags[1][2] === '1' } } : {}) };
         if (key) (out.log[key] = out.log[key] || []).push({ kind: o.method, date: o.date, at: o.recorded_at, place: o.place, note: o.note });
         continue;
       }
@@ -426,29 +430,62 @@
   }
   // The contract the stock poll mirrors: txnIds whose newest cancel/uncancel mark is a cancel.
   const cancelledIds = rows => new Set(Object.entries(parseMarks(rows).cancels).filter(([, c]) => c.cancelled).map(([id]) => id));
-  // What Helcim reports paid on an invoice that has a pay link, as at most one new Payments row (Trevor's rulings, 2026-11-04).
-  // record: the derived invoice (needs balance, total, number, txnId). statusResult: one entry of the app's helcim.status results.
-  // allPaymentRows: every Payments row (raw), live or voided, so a payment Trevor undid is never recorded again.
-  // payment_id helcim_<helcimInvoiceId>_<appliedCents> is the same on every register, so two registers add it once (livePayments).
-  // Returns { rows, needsLook }: needsLook is a plain sentence for the invoice, never written.
+  // Card payments keep the existing cumulative ids. ACH ids follow individual transfers so a later
+  // bank return reverses only that transfer. Neither a missing card nor amountPaid alone proves ACH.
   function helcimPaymentRows(record, statusResult, allPaymentRows, place, now) {
-    const none = { rows: [], needsLook: '' };
-    if (!statusResult || !statusResult.ok) return { rows: [], needsLook: s(statusResult && statusResult.message) || 'Helcim could not be checked' };
-    const hid = s(statusResult.helcimInvoiceId != null ? statusResult.helcimInvoiceId : record.helcimInvoiceId);
-    const applied = Math.min(cents(Number(statusResult.amountPaid) || 0), cents(record.total));
-    const prefix = `helcim_${hid}_`;
-    const mine = paymentRows(allPaymentRows).filter(o => o.payment_id.startsWith(prefix));
-    const prev = mine.reduce((a, o) => Math.max(a, parseInt(o.payment_id.slice(prefix.length), 10) || 0), 0);
-    if (applied <= prev) return none;
-    if (s(statusResult.invoiceNumber) !== s(record.number)) return { rows: [], needsLook: 'Helcim number does not match' };
-    const amount = applied - prev;
-    if (amount > cents(record.balance)) return { rows: [], needsLook: 'Helcim paid more than the balance' };
-    const named = new Set(mine.flatMap(o => o.note.split(/[^A-Za-z0-9]+/)));
-    const fresh = (statusResult.cardTxns || []).map(c => s(c && c.id)).filter(id => id && !named.has(id));
-    const card = fresh.length > 0;
-    const note = `${card ? 'Card ' + fresh.join(', ') : 'Bank transfer'}. Helcim invoice ${hid}`;
-    return { rows: [buildPaymentRow({ payment_id: prefix + applied, invoice_number: record.number, txnId: record.txnId, amount: amount / 100,
-      method: card ? 'helcim_card' : 'helcim_ach', note, place }, now)], needsLook: '' };
+    const review = needsLook => ({ rows: [], needsLook });
+    const none = review('');
+    const x = statusResult || {};
+    if (!x.ok) return review(s(x.message) || 'Helcim could not be checked');
+    if (s(x.invoiceNumber) !== s(record.number)) return review('Helcim number does not match');
+    if (x.amount != null && cents(x.amount) !== cents(record.total)) return review('Helcim total does not match');
+    const hid = s(x.helcimInvoiceId ?? record.helcimInvoiceId), prefix = 'helcim_' + hid + '_';
+    if (!hid) return review('Missing Helcim invoice ID');
+    const payments = parsePayments(allPaymentRows);
+    const mine = payments.filter(o => o.payment_id.startsWith(prefix));
+    if (mine.some(o => o.txnId !== record.txnId)) return review('Helcim payment belongs to another invoice');
+    const live = livePayments(payments).filter(o => o.payment_id.startsWith(prefix)), ach = x.achTxns || [];
+    const achId = t => prefix + 'ach_' + t.id;
+    const returns = [];
+    for (const t of ach.filter(t => t.state === 'returned')) {
+      const target = live.find(o => o.payment_id === achId(t));
+      if (!target) continue;
+      if (target.method !== 'helcim_ach' || cents(target.amount) !== cents(t.amount)) return review('ACH return amount does not match');
+      const row = buildVoidRow(target, now, place);
+      row[0] = 'return_' + target.payment_id;
+      row[6] = 'ACH returned ' + t.id;
+      returns.push(row);
+    }
+    if (returns.length) return { rows: returns, needsLook: 'ACH returned', returned: true };
+    const prev = mine.reduce((a, o) => Math.max(a, Number(o.payment_id.slice(prefix.length)) || 0), 0);
+    const applied = Math.min(cents(Number(x.amountPaid) || 0), cents(record.total));
+    const recorded = live.filter(o => o.payment_id.startsWith(prefix + 'ach_')).reduce((v,o) => v + cents(o.amount), 0);
+    const amount = applied - prev - recorded;
+    const named = new Set(mine.filter(o => o.method === 'helcim_card').flatMap(o => o.note.split('.')[0].split(' ').slice(1)));
+    const cards = (x.cardTxns || []).filter(t => s(t.id) && !named.has(s(t.id)));
+    const cleared = ach.filter(t => t.state === 'cleared' && !mine.some(o => o.payment_id === achId(t)));
+    if (x.achError && (!cards.length || amount <= 0 || live.some(o => o.method === 'helcim_ach'))) return review(x.achError);
+    if (ach.some(t => t.state === 'returned') && live.some(o => o.method === 'helcim_ach' && !o.payment_id.startsWith(prefix + 'ach_'))) return review('Check returned ACH against the original payment');
+    if (ach.some(t => t.state === 'unknown')) return review('Check ACH status in Helcim');
+    if (amount > cents(record.balance)) return review('Helcim paid more than the balance');
+    if (cleared.length) {
+      if (cards.length || cleared.some(t => !s(t.id) || !(cents(t.amount) > 0)) ||
+          new Set(cleared.map(achId)).size !== cleared.length || cleared.reduce((n,t) => n + cents(t.amount), 0) !== amount)
+        return review('Check the cleared ACH amount in Helcim');
+      return { rows: cleared.map(t => buildPaymentRow({ payment_id: achId(t), invoice_number: record.number, txnId: record.txnId,
+        amount: t.amount, method: 'helcim_ach', note: 'ACH ' + t.id + '. Helcim invoice ' + hid, place }, now)), needsLook: '', status: 'ACH cleared' };
+    }
+    if (ach.some(t => t.state === 'pending' || t.state === 'processing')) return { ...none, status: ach.some(t => t.state === 'processing') ? 'ACH processing' : 'ACH pending' };
+    if (ach.some(t => t.state === 'returned') && record.balance > 0 && !cards.length) return review('ACH returned');
+    if (ach.some(t => ['declined','cancelled'].includes(t.state)) && !cards.length && record.balance > 0) return review('ACH declined or cancelled');
+    if (amount <= 0) return none;
+    if (!cards.length) return review(x.achError || 'Payment method or ACH clearance unconfirmed');
+    const cardTotal = cards.reduce((n,t) => n + cents(t.amount), 0);
+    if (cardTotal !== amount && !(amount === cents(record.balance) && cardTotal >= amount))
+      return review('Check the card amount in Helcim');
+    const note = 'Card ' + cards.map(t => t.id).join(' ') + '. Helcim invoice ' + hid;
+    return { rows: [buildPaymentRow({ payment_id: prefix + (prev + amount), invoice_number: record.number, txnId: record.txnId, amount: amount / 100,
+      method: 'helcim_card', note, place }, now)], needsLook: '' };
   }
   // Live payments: unique payment_id, minus any id a void row points at.
   function livePayments(payments) {

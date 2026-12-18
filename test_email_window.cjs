@@ -98,6 +98,37 @@ if (process.versions.electron) {
       await shot('error');
     });
     await run({ payLink: { url: '', canAdd: true, add: async () => { throw new Error('boom'); }, startMessage } }, async ({ q, btn, msg }) => { btn().click(); await sleep(50); ok('throw: shown, message unchanged', q('.err[role="alert"]').textContent.includes('boom') && msg() === START); });
+    const both = { ach: true, card: true, feeSaver: false };
+    const linked = options => START + '\\n\\n' + helcimPayLines(URL1, options);
+    const paySettings = { options: both, hostedOptions: both, canAdd: true, autoInclude: true,
+      add: async options => ({ url: URL1, message: linked(options), pages: ['fee page'] }),
+      setIncluded: async (on, options) => ({ message: on ? linked(options) : START, pages: [on ? 'fee page' : 'plain page'] }) };
+    await run({ pages: ['plain page'], payLink: paySettings }, async ({ q, btn, msg }) => {
+      const pick = key => q('[data-method="' + key + '"]');
+      q('[data-a="send"]').click();
+      ok('missing link blocks send', q('.err').textContent.includes('Add the pay link'));
+      pick('feeSaver').click();
+      ok('fee warning in preview', q('[data-pay]').textContent.includes('surcharge'));
+      pick('card').click();
+      ok('mismatch blocks link, Fee Saver disabled', btn().disabled && pick('feeSaver').disabled && !pick('feeSaver').checked);
+      pick('card').click(); pick('feeSaver').click();
+      q('[name="message"]').value += ' My note.';
+      await shot('methods');
+      btn().click(); await sleep(30);
+      ok('selected fee and custom message', msg().includes('surcharge') && msg().includes('My note.') && msg().includes(URL1));
+      ok('stored methods locked', pick('card').disabled && pick('feeSaver').disabled);
+      pick('include').click(); await sleep(30);
+      ok('without link keeps edit and plain PDF', msg() === START + ' My note.' && q('.page').srcdoc === 'plain page');
+      pick('include').click(); await sleep(30);
+      ok('with link restores wording and PDF', msg().includes('surcharge') && q('.page').srcdoc === 'fee page' && msg().split(URL1).length === 2);
+    });
+    for (const ach of [true, false]) {
+      const options = { ach, card: !ach, feeSaver: false };
+      await run({ payLink: { ...paySettings, options, hostedOptions: options } }, async ({ q, btn, msg }) => {
+        btn().click(); await sleep(20);
+        ok('only selected payment option ' + ach, msg().includes('bank transfer') === ach && msg().includes('credit card') === !ach && !msg().includes('surcharge'));
+      });
+    }
     // Signature (Trevor, 2026-11-07): part of the message box, formatting kept, editable; typed lines are sent and kept in a draft.
     const SIG = '<div style="color:rgb(0,0,0)"><b>Shop Name</b><br><a href="https://shop.example.test">shop.example.test</a></div>';
     localStorage.clear();

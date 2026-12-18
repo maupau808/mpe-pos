@@ -278,6 +278,12 @@ test('Pay link: History pages offer the link in the invoice footer only when the
   assert.ok(page(request).includes('Please send a check made payable to:'));
   assert.ok(!page(request).includes('pay via the link'));
   assert.ok(page({ ...request, pay_link: true }).includes('Please either pay via the link (surcharge added for credit cards) or send a check made payable to:'));
+  for (const [ach, card, text] of [[true, false, 'bank transfer'], [false, true, 'credit card'], [true, true, 'bank transfer or credit card']]) {
+    const pay_options = { ach, card, feeSaver: false };
+    assert.ok(page({ ...request, pay_link: true, pay_options }).includes('Pay online by ' + text + ' or send a check'));
+    assert.ok(!page({ ...request, pay_options }).includes('Pay online'));
+  }
+  assert.ok(page({ ...request, pay_link: true, pay_options: { ach: true, card: true, feeSaver: true } }).includes('surcharge added for credit cards'));
 });
 
 // Two kinds of note (Trevor, 2026-12-10, reports 7695d26d and a58e4aeb): the top Add note stands alone (centered, its own ruled row);

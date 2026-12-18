@@ -533,7 +533,7 @@
       async emailPrepare(record, request, payLink) { // payLink (optional): the invoice's Helcim pay page, from its 'paylink' mark
         const title = TITLES[request.type] || 'Receipt', number = request.number;
         const [identity, list] = await Promise.all([guard(env.identity()), pages(request)]);
-        const order = { payLink: s(payLink), customer: { name: record.name }, request };   // the mini invoice reads the same request the PDF is made from
+        const order = { payLink: s(payLink), payOptions: request.pay_options, customer: { name: record.name }, request };   // the mini invoice reads the same request the PDF is made from
         return { from: identity.email, accountEmail: identity.accountEmail || identity.email, signature: identity.signature || '', aliases: identity.aliases, to: s(record.email), pages: [list[0]], attachment: number + '.pdf',
           subject: `${title} ${number} - Maui Power Equipment`, message: w.buildEmailBody(order, title, number, '', '').text, canSend: !!env.sendMail };
       },
