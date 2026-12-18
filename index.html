@@ -1372,7 +1372,7 @@ function mpeLoadLib(kind) {
 <script>if(!window.mpeDesktop?.google){const g=document.createElement('script');g.src='https://accounts.google.com/gsi/client';g.async=true;document.head.appendChild(g);} // the app signs in through its own bridge</script>
   <script src="part-number.js"></script>
   <script src="pn-copy.js"></script>
-  <script src="option-swipe.js?v=2026.12.18.3"></script>
+  <script src="option-swipe.js?v=2026.12.18.4"></script>
   <script src="ledger-contact.js"></script>
   <script src="ledger-numbering.js"></script>
   <script src="ledger-tab.js"></script>
@@ -1392,7 +1392,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.18.3';
+const POS_RELEASE = '2026.12.18.4';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -2113,7 +2113,7 @@ if (MPE_EDIT_SESSION_PAGE) document.addEventListener('click', e => { if (e.targe
 if (!MPE_EDIT_SESSION_PAGE) {
 setInterval(() => { refreshStatusUI(); syncQboCustomerCache(); }, 60 * 1000);
 setInterval(maybeAutoRefresh, 10 * 1000); window.addEventListener('focus', maybeAutoRefresh);
-setInterval(checkForPosUpdate, 5 * 60 * 1000);
+setInterval(() => { if (!pageHidden()) checkForPosUpdate(); }, 5 * 60 * 1000); // a hidden tab asks when it is shown
 setInterval(flushPendingPriceChanges, PRICE_CHANGE_RETRY_MS);
 setInterval(flushPendingReorders, PRICE_CHANGE_RETRY_MS);
 setInterval(flushStockSessionQueue, PRICE_CHANGE_RETRY_MS);
@@ -2125,13 +2125,12 @@ const catchUpCustomers = async () => { // P13: a hidden tab skips it; with nothi
 };
 setInterval(catchUpCustomers, 60 * 1000);
 onPageShown(catchUpCustomers); // and catches up once when shown
-// A release found while hidden applies once the page has been shown a few seconds with no input and the register is still empty
+// A release found while hidden applies once the page has been shown 4 seconds with no input and the register is still empty
 // (never the instant it appears: a scan or a keystroke may be arriving).
 let _lastInputAt = 0;
 for (const type of ['keydown', 'pointerdown', 'wheel', 'input']) addEventListener(type, () => { _lastInputAt = Date.now(); }, true);
 onPageShown(() => {
-  if (!_posUpdateRelease) return;
-  setTimeout(() => { if (!pageHidden() && _posUpdateRelease && Date.now() - _lastInputAt >= 3000) checkForPosUpdate(); }, 4000);
+  setTimeout(() => { if (!pageHidden() && Date.now() - _lastInputAt >= 4000) checkForPosUpdate(); }, 4000);
 });
 window.addEventListener('online', retryTransactionSync);
 }
@@ -2497,6 +2496,7 @@ function getWorker() {
 }
 
 function parseAndLoad(name, binaryData) {
+  _feedFromCache = false; // the parts in memory are no longer the cached feed
   const pc = document.getElementById('partsCount');
   if (pc) { pc.textContent = 'Loading…'; pc.style.color = '#888'; }
   try {
@@ -2524,6 +2524,7 @@ function parseAndLoad(name, binaryData) {
 }
 
 function parseAndLoadSync(name, binaryData) {
+  _feedFromCache = false;
   const pc = document.getElementById('partsCount');
   if (typeof XLSX === 'undefined') { mpeLoadLib('xlsx').then(() => parseAndLoadSync(name, binaryData), () => { if (pc) { pc.textContent = 'Error loading file'; pc.style.color = '#e53935'; } }); return; }
   try {
@@ -9196,7 +9197,7 @@ function buildReviewBlock() {
 
 // Filled customer fields as they print on the customer copy; '' when all are empty.
 function buildPrintCustomer() {
-  function esc(s) { return _esch(s); } // the page's one HTML escaper
+  const esc = _esch; // the page's one HTML escaper
   const cName  = document.getElementById('custName')?.value.trim() || '';
   const cCo    = document.getElementById('custCompany')?.value.trim() || '';
   const cAddr  = document.getElementById('custAddr')?.value.trim() || '';
@@ -9218,7 +9219,7 @@ function buildPrintCustomer() {
 }
 
 function buildCopy2HTML() {
-  function esc(s) { return _esch(s); } // the page's one HTML escaper
+  const esc = _esch; // the page's one HTML escaper
   const logoSrc = document.querySelector('.wrap .print-header img')?.src || '';
   const dateHtml = document.getElementById('printDate')?.innerHTML || '';
   const docTitleText = document.getElementById('printDocTitle')?.textContent || '';
@@ -9360,7 +9361,7 @@ function buildCopy2HTML() {
 }
 
 function buildWarrantyForm() {
-  function esc(s) { return _esch(s); } // the page's one HTML escaper
+  const esc = _esch; // the page's one HTML escaper
   const v = id => (document.getElementById(id)?.value || '').trim();
   const name = [v('custName'), v('custCompany')].filter(Boolean).join(' / ');
   const addr = v('custAddr');
@@ -9382,8 +9383,7 @@ function buildWarrantyForm() {
 
 function buildBillTo() {
   if (_docType !== 'invoice' && _docType !== 'quote') return '';
-  const esc = value => String(value == null ? '' : value)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const esc = _esch;
   const value = id => document.getElementById(id)?.value.trim() || '';
   const name = value('custName');
   const company = value('custCompany');
@@ -10256,7 +10256,7 @@ function _pdfLogoSrc() {
 }
 
 function buildEmailDocHTML(order, title, number, dateStr) {
-  function esc(s) { return _esch(s); } // the page's one HTML escaper
+  const esc = _esch; // the page's one HTML escaper
   const logoSrc = _pdfLogoSrc();
   const split = afterTaxSplit(order.items || []);   // an after-tax order discount prints in the totals, not as a line
   const items = split.items;
