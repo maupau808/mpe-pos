@@ -59,6 +59,9 @@ svg.i.sm{width:14px;height:14px}
 .chips[hidden]{display:none}
 .lt .search{padding:0;border:0;background:transparent}
 .lt .search svg{left:10px}
+/* Keep the hint inside History when switching to another app or Desk page. */
+#searchHint{position:absolute;top:calc(100% + 4px);left:0;z-index:5;max-width:100%;padding:5px 8px;border-radius:5px;background:var(--ink);color:var(--paper);font-size:12px;pointer-events:none;visibility:hidden}
+#q:hover:not(:focus) + #searchHint{visibility:visible;transition:visibility 0s .55s}
 .filters{display:flex;flex-wrap:nowrap;gap:6px;align-items:center;min-height:30px}
 .filters select{flex:1 1 0;min-width:0;height:30px;padding:0 4px;border:1px solid var(--line);border-radius:5px;background:#fff;font:inherit;font-size:13px;color:var(--ink-2)}
 .filters select[aria-label=Show]{flex-grow:1.4}
@@ -332,7 +335,7 @@ body.dragging{cursor:col-resize;user-select:none}
 .rq-sw:disabled{cursor:default;color:var(--ink-3)}.rq-sw:disabled i{opacity:.55}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
-<script src="ledger-data.js?v=2026.12.18.2"></script>
+<script src="ledger-data.js?v=2026.12.18.7"></script>
 <script src="shop-settings.js"></script>
 <!-- document-renderer.js is a byte-for-byte copy of POSDesktop/src/document-renderer.js (test_document_renderer_copy.cjs). -->
 <script>var module = { exports: {} };</script>
@@ -362,7 +365,7 @@ addEventListener('keydown',e=>{if(e.key!=='.'||!e.ctrlKey||e.metaKey||e.altKey||
     <div class="lt">
       <div class="seg" id="sections" role="group" aria-label="Show"></div>
       <label class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-        <input id="q" type="search" placeholder="Search all sales" aria-label="Search all sales" autocomplete="off" spellcheck="false"></label>
+        <input id="q" aria-describedby="searchHint" type="search" placeholder="Search all sales" aria-label="Search all sales" autocomplete="off" spellcheck="false"><span id="searchHint" role="tooltip"></span></label>
       <div class="filters" id="filters" role="group" aria-label="Filters"></div>
     </div>
     <div class="list" id="list" role="listbox" aria-label="Sales"></div>
@@ -423,5 +426,5 @@ addEventListener('keydown',e=>{if(e.key!=='.'||!e.ctrlKey||e.metaKey||e.altKey||
   <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px"><button class="btn quiet" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="give">Give credit</button></div>
 </form></dialog>
 <script src="option-swipe.js?v=2026.12.18.5"></script>
-<script src="ledger.js"></script>
+<script src="ledger.js?v=2026.12.18.7"></script>
 </body></html>

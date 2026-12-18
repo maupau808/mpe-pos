@@ -1435,7 +1435,7 @@
         `<option value="${k}"${cur === k ? ' selected' : ''}>${esc(label)}${counts[k] != null && ['unpaid', 'overdue', 'open', 'missing'].includes(k) ? ` (${counts[k]})` : ''}</option>`).join('')}</select>`; }).join('');
       const inCust = ui.section === 'customers';
       $('q').placeholder = SEARCH_HINT[ui.section] || SEARCH_HINT.recent;
-      $('q').title = inCust ? 'Name, company, phone or email' : 'Name, company, phone, part #, serial #, invoice or quote number';
+      $('searchHint').textContent = inCust ? 'Name, company, phone or email' : 'Name, company, phone, part #, serial #, invoice or quote number';
       $('q').setAttribute('aria-label', $('q').placeholder);
       const fkeys = inCust ? ['cShow', 'cSort'] : [ui.section === 'invoices' ? 'invoiceWhen' : 'when', 'src'];
       $('filters').innerHTML = subSel + fkeys.map(k => `<select data-filter="${k}" aria-label="${k === 'cSort' ? 'Sort' : 'Filter'}" class="${ui[k] ? 'on' : ''}">${(FILTERS[k === 'invoiceWhen' ? 'when' : k]).map(([v, label]) => `<option value="${v}"${ui[k] === v ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>`).join('');
