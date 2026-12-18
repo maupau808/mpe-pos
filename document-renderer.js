@@ -313,9 +313,8 @@ function renderOfficialHtml(template, facts, extras, settings, copy) {
     }
   }
   const sums = [['Subtotal', totals.subtotal, '']];
-  for (const [label, key] of [['Card fee', 'card_fee'], ['Rounding', 'rounding']]) {
-    if (!isZero(dec(totals[key]))) sums.push([label, totals[key], '']);
-  }
+  // Rounding stays in the arithmetic above and never gets a customer-facing row.
+  if (!isZero(dec(totals.card_fee))) sums.push(['Card fee', totals.card_fee, '']);
   sums.push([isZero(dec(totals.tax)) ? 'Tax' : TAX_LABEL, totals.tax, '']);
   if (afterTax && !isZero(afterTax)) {
     sums.push([totals.discount_after_tax_percent ? `Discount (${totals.discount_after_tax_percent}%)` : 'Discount', afterTax, '', `-${money(afterTax)}`]);

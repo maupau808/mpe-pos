@@ -117,7 +117,6 @@ function buildEmailBody(order, title, number, dateStr, signature = '') {
       : `${String(l.quantity || '1').trim()} × ${String(l.description || l.part_number || '').trim()} - ${usd(cents(l.line_total))}`).filter(Boolean);
     const sums = [row('Subtotal', cents(t.subtotal))];
     if (cents(t.card_fee)) sums.push(row('Card fee', cents(t.card_fee)));
-    if (cents(t.rounding)) sums.push(row('Rounding', cents(t.rounding)));
     sums.push(row('Tax', cents(t.tax)));
     if (cents(t.discount_after_tax)) sums.push(row('Discount', -cents(t.discount_after_tax)));
     sums.push(row('Total', cents(t.total)));
