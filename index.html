@@ -1004,9 +1004,9 @@ body.embedded-edit #counterView .cv-kf>*{order:0!important}
 .cv-results button:hover,.cv-results button.active{background:#e8f2eb}
 body.dark .cv-results button[data-cv-pick] strong{color:#c9d3cc}
 </style>
-<script defer src="http://localhost:8765/bug-report.js"></script>
-<script>/* Ctrl+. when the report tool did not load (the Tools server was restarting as this page opened): load it now, then open it. */
-addEventListener('keydown',e=>{if(e.key!=='.'||!e.ctrlKey||e.metaKey||e.altKey||window.__mpeBugReport)return;const t=document.createElement('script');t.src='http://localhost:8765/bug-report.js';t.onload=()=>window.__mpeBugReport&&window.__mpeBugReport.open();document.head.appendChild(t);},true);</script>
+<script>/* The report tool lives on the Mac's Tools server (localhost:8765): the counter PCs have none, so they never ask for it. Ctrl+. also loads it if the server was restarting as the page opened. */
+(()=>{if(window.mpeDesktop&&!/Mac/.test(navigator.platform))return;const load=cb=>{const t=document.createElement('script');t.src='http://localhost:8765/bug-report.js';if(cb)t.onload=cb;document.head.appendChild(t);};load();
+addEventListener('keydown',e=>{if(e.key!=='.'||!e.ctrlKey||e.metaKey||e.altKey||window.__mpeBugReport)return;load(()=>window.__mpeBugReport&&window.__mpeBugReport.open());},true);})();</script>
 </head>
 <body>
 <script>
@@ -1369,10 +1369,10 @@ function mpeLoadLib(kind) {
 }
 </script>
 <!-- Google Identity Services -->
-<script src="https://accounts.google.com/gsi/client" async="" defer=""></script>
+<script>if(!window.mpeDesktop?.google){const g=document.createElement('script');g.src='https://accounts.google.com/gsi/client';g.async=true;document.head.appendChild(g);} // the app signs in through its own bridge</script>
   <script src="part-number.js"></script>
   <script src="pn-copy.js"></script>
-  <script src="option-swipe.js?v=2026.12.14.5"></script>
+  <script src="option-swipe.js?v=2026.12.18.3"></script>
   <script src="ledger-contact.js"></script>
   <script src="ledger-numbering.js"></script>
   <script src="ledger-tab.js"></script>
@@ -1392,7 +1392,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.18.2';
+const POS_RELEASE = '2026.12.18.3';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -1445,6 +1445,8 @@ const MAX_RESULTS = 50;
 const DB_NAME = 'PartsLookup';
 const DB_STORE = 'files';
 const DB_KEY = 'partsFile';
+const DB_KEY_JSON_VERSION = 'posJsonVersion'; // the Drive version of the cached feed below: an unchanged feed is not downloaded again
+let _feedFromCache = false; // the parts in memory came from the cached feed
 const DB_KEY_JSON = 'posJsonGz';   // Stage 4: cached POS JSON feed (raw gzip bytes)
 const DB_KEY_SALES = 'posSaleRules'; // Last verified seasonal-sale config, independent of parts format
 let partsArray = [];
@@ -2011,7 +2013,7 @@ async function checkForPosUpdate() {
       const forced = String(manifest.forceRelease || '').trim() === release;
       // Never reload a hidden page: a reload while hidden can come back blank (Electron 43.4.0, bug e1417256).
       // The check runs again when the page is shown (visibilitychange below).
-      if (!document.hidden && (forced || posRegisterIsIdleAndEmpty()) && claimPosAutoReload(release)) location.reload();
+      if (!pageHidden() && (forced || posRegisterIsIdleAndEmpty()) && claimPosAutoReload(release)) location.reload();
     }
   } catch (error) {
     // An update check must never interrupt a sale. Try again on the next poll.
@@ -2039,6 +2041,10 @@ function setDriveStatus(msg, isError) {
 // (Trevor, 2026-11-24: a price saved on the Mac was taking up to a minute to reach the register). Download only after
 // its content changes; older desktop shells use their existing download bridge.
 let _lastFetchAt = 0, _fetching = false;
+// A sale tab the app has put behind another counts as hidden even where the window never reports it (the counter PCs keep
+// their hidden tabs unthrottled for the overnight idle check): the shell says `tabHidden` and fires `mpe-tab-shown` (Dec 2026).
+function pageHidden() { return document.hidden || !!globalThis.mpeDesktop?.tabHidden?.(); }
+function onPageShown(fn) { document.addEventListener('visibilitychange', fn); addEventListener('mpe-tab-shown', fn); }
 let _catalogVersion = null, _checkingCatalog = false, _lastCatalogAttempt = 0;
 let _catalogRetryAt = 0, _legacyCatalogAttempt = 0;
 function catalogVersion(info) {
@@ -2081,7 +2087,7 @@ function sheetRead(key, version) { _sheetSeen[key] = [version, Date.now()]; }
 async function maybeAutoRefresh() {
   // Timers must never open sign-in or interrupt a sale. Keep the last good catalog
   // on network/auth errors and retry at the next minute, not on every focus event.
-  if (document.hidden || authState() !== 'in' || _fetching || _checkingCatalog) return;
+  if (pageHidden() || authState() !== 'in' || _fetching || _checkingCatalog) return;
   const now = Date.now();
   if (now < _catalogRetryAt || now - _lastCatalogAttempt < 8000) return;
   _lastCatalogAttempt = now;
@@ -2101,7 +2107,7 @@ async function maybeAutoRefresh() {
     _checkingCatalog = false;
   }
 }
-document.addEventListener('visibilitychange', () => { if (!MPE_EDIT_SESSION_PAGE && !document.hidden) { refreshStatusUI(); syncQboCustomerCache(); maybeAutoRefresh(); schedulePhoneListNotice(1000); flushPendingReorders(); flushPendingPriceChanges(); flushStockSessionQueue(); retryTransactionSync(); } });
+onPageShown(() => { if (!MPE_EDIT_SESSION_PAGE && !pageHidden()) { refreshStatusUI(); syncQboCustomerCache(); maybeAutoRefresh(); schedulePhoneListNotice(1000); flushPendingReorders(); flushPendingPriceChanges(); flushStockSessionQueue(); retryTransactionSync(); } });
 // An edit-session page never changes the document type (History has Change type).
 if (MPE_EDIT_SESSION_PAGE) document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#docTypeSel .doc-type-btn')) { e.preventDefault(); e.stopImmediatePropagation(); editSessionRefuses(); } }, true);
 if (!MPE_EDIT_SESSION_PAGE) {
@@ -2113,13 +2119,20 @@ setInterval(flushPendingReorders, PRICE_CHANGE_RETRY_MS);
 setInterval(flushStockSessionQueue, PRICE_CHANGE_RETRY_MS);
 setInterval(retryTransactionSync, 60 * 1000);
 const catchUpCustomers = async () => { // P13: a hidden tab skips it; with nothing of its own to send it reads only when the sheet changed
-  if (document.hidden) return;
+  if (pageHidden()) return;
   const news = _custPending.length ? 'unknown' : await sheetNews('customers');
   if (news !== null && await syncCustomersFromSheet() === true) sheetRead('customers', news);
 };
 setInterval(catchUpCustomers, 60 * 1000);
-document.addEventListener('visibilitychange', catchUpCustomers); // and catches up once when shown
-document.addEventListener('visibilitychange', () => { if (!document.hidden && _posUpdateRelease) checkForPosUpdate(); }); // a release found while hidden applies when shown
+onPageShown(catchUpCustomers); // and catches up once when shown
+// A release found while hidden applies once the page has been shown a few seconds with no input and the register is still empty
+// (never the instant it appears: a scan or a keystroke may be arriving).
+let _lastInputAt = 0;
+for (const type of ['keydown', 'pointerdown', 'wheel', 'input']) addEventListener(type, () => { _lastInputAt = Date.now(); }, true);
+onPageShown(() => {
+  if (!_posUpdateRelease) return;
+  setTimeout(() => { if (!pageHidden() && _posUpdateRelease && Date.now() - _lastInputAt >= 3000) checkForPosUpdate(); }, 4000);
+});
 window.addEventListener('online', retryTransactionSync);
 }
 
@@ -2386,6 +2399,12 @@ async function tryFetchPosJson(capturedVersion) {
     if (capturedVersion === undefined) {
       try { capturedVersion = catalogVersion(await readCatalogInfo()); } catch (error) { capturedVersion = null; }
     }
+    if (capturedVersion && loaded && _feedFromCache && capturedVersion === await loadKeyFromDB(DB_KEY_JSON_VERSION).catch(() => null)) {
+      _catalogVersion = capturedVersion; // Drive still has the feed already in memory
+      _lastFetchAt = Date.now();
+      setDriveStatus('Up to date');
+      return true;
+    }
     let ab;
     if (desktopGoogleAvailable()) {
       const bytes = await window.mpeDesktop.google.downloadCatalog('json');
@@ -2402,6 +2421,8 @@ async function tryFetchPosJson(capturedVersion) {
     const feed = await loadPosJsonBytes(ab, 'JSON');
     _catalogVersion = capturedVersion;
     await saveKeyToDB(DB_KEY_JSON, ab);
+    await saveKeyToDB(DB_KEY_JSON_VERSION, capturedVersion || null);
+    _feedFromCache = true;
     await saveKeyToDB(DB_KEY_SALES, normalizeSaleRules(feed.sales));
     _lastFetchAt = Date.now();
     const now = new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
@@ -2561,7 +2582,7 @@ async function tryLoadFromDB() {
   } catch(e) {}
   try {
     const j = await loadKeyFromDB(DB_KEY_JSON);
-    if (j) { await loadPosJsonBytes(j, 'cache'); return; }
+    if (j) { await loadPosJsonBytes(j, 'cache'); _feedFromCache = true; return; }
   } catch(e) {}
   try {
     const saved = await loadFileFromDB();
@@ -3122,10 +3143,6 @@ function flushStockSessionQueue() {
   if (stockSessionFlushPromise) return stockSessionFlushPromise;
   stockSessionFlushPromise = _flushStockSessionQueue().finally(() => { stockSessionFlushPromise = null; });
   return stockSessionFlushPromise;
-}
-
-function learnedPartNumber(value) {
-  return normalizePN(value && typeof value === 'object' ? value.pn : value);
 }
 
 function rebuildCustomCodeMap() {
@@ -9179,7 +9196,7 @@ function buildReviewBlock() {
 
 // Filled customer fields as they print on the customer copy; '' when all are empty.
 function buildPrintCustomer() {
-  function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function esc(s) { return _esch(s); } // the page's one HTML escaper
   const cName  = document.getElementById('custName')?.value.trim() || '';
   const cCo    = document.getElementById('custCompany')?.value.trim() || '';
   const cAddr  = document.getElementById('custAddr')?.value.trim() || '';
@@ -9201,7 +9218,7 @@ function buildPrintCustomer() {
 }
 
 function buildCopy2HTML() {
-  function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function esc(s) { return _esch(s); } // the page's one HTML escaper
   const logoSrc = document.querySelector('.wrap .print-header img')?.src || '';
   const dateHtml = document.getElementById('printDate')?.innerHTML || '';
   const docTitleText = document.getElementById('printDocTitle')?.textContent || '';
@@ -9343,7 +9360,7 @@ function buildCopy2HTML() {
 }
 
 function buildWarrantyForm() {
-  const esc = s => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  function esc(s) { return _esch(s); } // the page's one HTML escaper
   const v = id => (document.getElementById(id)?.value || '').trim();
   const name = [v('custName'), v('custCompany')].filter(Boolean).join(' / ');
   const addr = v('custAddr');
@@ -10239,7 +10256,7 @@ function _pdfLogoSrc() {
 }
 
 function buildEmailDocHTML(order, title, number, dateStr) {
-  const esc = s => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  function esc(s) { return _esch(s); } // the page's one HTML escaper
   const logoSrc = _pdfLogoSrc();
   const split = afterTaxSplit(order.items || []);   // an after-tax order discount prints in the totals, not as a line
   const items = split.items;
@@ -10749,7 +10766,6 @@ function historyDocTypeTag(type) {
     return true;
   };
 })();
-function pad2(n) { return String(n).padStart(2, '0'); }
 // Compact number: whole minutes since DOC_EPOCH, zero-padded to 7 digits.
 // Pure digits, derived from date/time, ~7 digits until ~2044. The document TYPE
 // is shown in the title (Receipt/Invoice/Quote), so the number carries no prefix.
@@ -11314,7 +11330,7 @@ function markPhoneListSeen(listId) {
 
 async function pollPhoneListNotice() {
   _phoneListPollTimer = null;
-  if (googleSessionAvailable() && !document.hidden && !_phoneListsLoading) {
+  if (googleSessionAvailable() && !pageHidden() && !_phoneListsLoading) {
     try {
       // One lightweight request only. Background notification checks never retry
       // a Google throttle and never compete with a cashier's deliberate action.
@@ -12288,7 +12304,7 @@ function formatPhone(raw) {
 const CUST_MIN_CHARS = 3;   // min letters for name/company before suggesting
 const CUST_MIN_PHONE = 4;   // min digits for phone before suggesting (skips "808")
 const CUST_MAX = 8;         // max suggestions shown
-let _custIndex = null, _custKeys = null, _zipCityStateIndex = null, _custDDItems = [], _custDDActive = -1;
+let _custIndex = null, _zipCityStateIndex = null, _custDDItems = [], _custDDActive = -1;
 // Embedded/QBO baseline plus shared customer edits and durable offline changes.
 const CUSTOMERS_SHEET = 'Customers';
 const QBO_CUSTOMERS_CACHE_KEY = 'mpeQboCustomers';
@@ -12298,7 +12314,7 @@ try { _custSheet = JSON.parse(localStorage.getItem('mpeCustSheetCache') || '[]')
 try { _custPending = JSON.parse(localStorage.getItem('mpeCustPending') || '[]') || []; } catch { _custPending = []; }
 function _persistCustSheet(){ try { localStorage.setItem('mpeCustSheetCache', JSON.stringify(_custSheet)); } catch {} }
 function _persistCustPending(){ const text=JSON.stringify(_custPending);localStorage.setItem('mpeCustPending',text);if(localStorage.getItem('mpeCustPending')!==text)throw Error('Customer details could not be saved on this register'); }
-function _custBust(){ _custIndex = null; _custKeys = null; _zipCityStateIndex = null; }
+function _custBust(){ _custIndex = null; _zipCityStateIndex = null; }
 
 function _esch(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 function custIndex() {
@@ -12337,12 +12353,6 @@ function custIndex() {
     e.pd = people.map(p => _digits10(p.phone)).filter(Boolean).join(' ');
   }
   return _custIndex;
-}
-function custKeySet() {
-  if (_custKeys) return _custKeys;
-  _custKeys = new Set();
-  for (const e of custIndex()) { if (e.pd) _custKeys.add('p:' + e.pd); if (e.co) _custKeys.add('c:' + e.co); }
-  return _custKeys;
 }
 
 // Offline ZIP lookup built from the same verified customer records already
@@ -12604,7 +12614,7 @@ async function syncQboCustomersFromDrive() {
   return storeQboCustomers(customers, version);
 }
 async function syncQboCustomerCache() {
-  if (document.hidden || Date.now() - _qboCustomerCacheFetchAt < 30 * 60 * 1000) return;
+  if (pageHidden() || Date.now() - _qboCustomerCacheFetchAt < 30 * 60 * 1000) return;
   // A failed check (not signed in yet, offline) tries again in 2 minutes instead of 30.
   _qboCustomerCacheFetchAt = Date.now() - 28 * 60 * 1000;
   if (desktopGoogleAvailable() && typeof DecompressionStream !== 'undefined') {

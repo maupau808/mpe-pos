@@ -349,9 +349,9 @@ else {
 }
 </script>
 <script src="email-draft.js"></script><script src="email-window.js"></script>
-<script defer src="http://localhost:8765/bug-report.js"></script>
-<script>/* Ctrl+. when the report tool did not load (the Tools server was restarting as this page opened): load it now, then open it. */
-addEventListener('keydown',e=>{if(e.key!=='.'||!e.ctrlKey||e.metaKey||e.altKey||window.__mpeBugReport)return;const t=document.createElement('script');t.src='http://localhost:8765/bug-report.js';t.onload=()=>window.__mpeBugReport&&window.__mpeBugReport.open();document.head.appendChild(t);},true);</script>
+<script>/* The report tool lives on the Mac's Tools server (localhost:8765): the counter PCs have none, so they never ask for it. Ctrl+. also loads it if the server was restarting as the page opened. */
+(()=>{if(window.mpeDesktop&&!/Mac/.test(navigator.platform))return;const load=cb=>{const t=document.createElement('script');t.src='http://localhost:8765/bug-report.js';if(cb)t.onload=cb;document.head.appendChild(t);};load();
+addEventListener('keydown',e=>{if(e.key!=='.'||!e.ctrlKey||e.metaKey||e.altKey||window.__mpeBugReport)return;load(()=>window.__mpeBugReport&&window.__mpeBugReport.open());},true);})();</script>
 </head>
 <body>
 <div class="host-note" id="hostNote" role="status" hidden></div>
@@ -422,6 +422,6 @@ addEventListener('keydown',e=>{if(e.key!=='.'||!e.ctrlKey||e.metaKey||e.altKey||
   <div class="err" id="crErr" role="alert"></div>
   <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px"><button class="btn quiet" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="give">Give credit</button></div>
 </form></dialog>
-<script src="option-swipe.js?v=2026.12.14.5"></script>
+<script src="option-swipe.js?v=2026.12.18.3"></script>
 <script src="ledger.js"></script>
 </body></html>

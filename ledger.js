@@ -2462,7 +2462,7 @@
     let qTimer = 0; // P15: redraw once typing pauses
     q.addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(() => { ui.q = q.value; ui.sel = ''; $('list').scrollTop = 0; draw(); }, 150); });
     let pending = 0;
-    $('list').addEventListener('scroll', () => { if (pending) return; pending = root.requestAnimationFrame(() => { pending = 0; ui.scroll = $('list').scrollTop; remember(); }); });
+    $('list').addEventListener('scroll', () => { if (pending) return; pending = root.requestAnimationFrame(() => { pending = 0; const l = $('list'); ui.scroll = l.scrollTop; remember(); if (l.querySelector('[data-act="more"]') && l.scrollHeight - l.scrollTop - l.clientHeight < l.clientHeight * 2) { st.limit += PAGE; draw(); } }); }); // the list scrolls on without a Show more press (Trevor, 2026-12-18)
     // Column handles: drag, double-click to reset, arrows when focused. `mine` holds only what was changed, so an untouched edge keeps following the screen's default.
     const mine = colsLoad(), main = $('main');
     const applyCols = first => {
