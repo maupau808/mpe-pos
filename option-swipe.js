@@ -324,9 +324,14 @@
       },
       onIdle: () => { if (!a || engine.gesture || engine.anim) return; const s = a; a = null; s.box.remove(); onEnd(s); },
     });
-    addEventListener('mpe-scroll-lift', () => { if (engine.gesture) engine.end(); });
+    // A host that sends the fingers' phases (`mpe-scroll-began` at touch, `mpe-scroll-lift` at lift) starts a gesture only after a
+    // began since the last lift: the momentum coast after the lift (Option still held) must never start a second one.
+    let phased = false, armed = false;
+    addEventListener('mpe-scroll-began', () => { phased = true; armed = true; });
+    addEventListener('mpe-scroll-lift', () => { phased = true; armed = false; if (engine.gesture) engine.end(); });
     return function wheel(e) {
       if (e.ctrlKey) return;
+      if (phased && !armed && !engine.gesture) return;
       if (!a) {
         if (!e.altKey || Math.abs(e.deltaX) <= Math.abs(e.deltaY) || !begin()) return;
       }
