@@ -2375,7 +2375,11 @@ async function _flushPendingChanges() {
     // header row into it would reach Bridge Pull as a bogus price change.
     while (pendingChanges.length) {
       const batch = pendingChanges.filter(bridgeChangeMeaningful);
-      const existing = await sheetsGet(`${PRICES_SHEET}!A:F`);
+      // The phone bridge reads back only rows it just wrote (apps-script validReadRange_), so the
+      // whole-tab read that spots a proposal already on the sheet is refused there: it stopped every
+      // send before the append and the queue never emptied. Only the counter app and direct sign-in read it.
+      const wholeTab = !bridgeGoogleConnected || desktopGoogleAvailable();
+      const existing = wholeTab ? await sheetsGet(`${PRICES_SHEET}!A:F`) : [];
       const existingKeys = new Set(existing.filter(bridgeChangeMeaningful).map(bridgeChangeKey));
       const unique = [], seen = new Set();
       batch.forEach(change => {
