@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
+import {createRequire} from 'node:module';
+const sharedPartNumber = createRequire(import.meta.url)('./part-number.js');
 import {gzipSync} from 'node:zlib';
 
 const html = Object.fromEntries(['index','scan'].map(name => [name, readFileSync(new URL(`./${name}.html`, import.meta.url),'utf8')]));
@@ -24,7 +26,7 @@ const codes = {'00818364002642':'364846','00818364002703':'364852','008183640027
   '@UNIT-MANUAL:A100399W':'364855','A102999/':'364855','A100899.':'364855'};
 function harness(kind) {
   const stored = new Map();
-  const c=vm.createContext({console,Blob,Response,DecompressionStream,Date,performance,
+  const c=vm.createContext({MPEPartNumber:sharedPartNumber,console,Blob,Response,DecompressionStream,Date,performance,
     partsArray:parts,partCodeMap:{},partCodeCustomMap:{},serialNumberMap:{},
     unitSerialPrefixRules:[],unitSerialCandidateRules:[],partCodeLearned:{},partCodePending:[],learnedCodes:{},pendingCodes:[],
     K_LEARNED:'learned',feedStamp:'',loaded:true,scanExactIndex:null,bindMode:false,

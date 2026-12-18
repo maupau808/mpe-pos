@@ -1378,7 +1378,7 @@ function mpeLoadLib(kind) {
   <script src="ledger-tab.js"></script>
   <script src="email-draft.js"></script>
   <script src="email-window.js"></script>
-  <script src="ledger-data.js?v=2026.12.17.3"></script>
+  <script src="ledger-data.js?v=2026.12.18.1"></script>
   <script src="ledger-host.js"></script>
   <script src="document-renderer.js"></script>
   <script src="shop-settings.js"></script>
@@ -1392,7 +1392,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.17.4';
+const POS_RELEASE = '2026.12.18.1';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -2287,12 +2287,42 @@ function loadKeyFromDB(key) {
 // fills it with the one NEWER number that replaces this row. Returns the old
 // numbers for the first kind, or null for the second.
 function supersededNumbers(p) {
-  const make = String(p.make || '').trim();
-  const raw = String(p.sup || '').replace(/^\s*also known as:/i, '').trim();
-  if (!raw) return null;
-  if (!/^(scag|hydro-?gear|kawasaki|wright)$/i.test(make) && !/[;,]/.test(raw)) return null;
-  const values = raw.split(/[;,]/).map(n => n.trim()).filter(n => n && n !== p.pn);
-  return values.length ? values : null;
+  return MPEPartNumber.superseded(p);
+}
+
+// Verified supplier UPC -> variant bindings for the grouped Shindaiwa custom
+// rows.  The normal codes feed intentionally keeps UPC -> shared Master item;
+// this small, read-only layer preserves which variant was actually scanned.
+// Source: Prices/Raw/Shindaiwa Accessory.xlsx, Sheet 1.  Ambiguous or missing
+// supplier mappings are deliberately absent.
+const VERIFIED_GROUPED_VARIANT_UPCS = Object.freeze({
+  '00015117000249': '09501', '00015117000294': '09503', '00015117000331': '09505',
+  '00743184001257': '09510', '00015117000256': '10501', '00015117000300': '10503',
+  '00015117000348': '10505', '00743184001219': '10510', '00015117000263': '13001',
+  '00015117000317': '13003', '00015117000355': '13005', '00743184001226': '13010',
+  '00015117000270': '15501', '00015117000324': '15503', '00015117000423': '908003',
+  '00015117000393': '909501', '00015117000430': '909503', '00015117000904': '909505',
+  '00015117000409': '910501', '00015117000447': '910503', '00743184004173': '910505',
+  '00015117000416': '913001', '00015117000454': '913003', '00743184004180': '913005'
+});
+
+function groupedCustomVariant(part, code) {
+  if (!part || String(part.make || '').trim().toUpperCase() !== 'SHINDAIWA') return '';
+  if (!/^SHINDAIWA(?:GREEN)?LINE\d+$/.test(normalizePN(part._salePn || part.pn))) return '';
+  const scanned = VERIFIED_GROUPED_VARIANT_UPCS[canonicalScannedCode(code)];
+  if (scanned) return scanned;
+  const pn = String(part.pn || '').trim();
+  if (/^\d/.test(pn) && pn.length >= 4) return pn;
+  const raw = String(code || '').trim();
+  const aliases = String(part.sup || '').split(/[;,]/).map(value => value.trim()).filter(Boolean);
+  const alias = aliases.find(value => normalizePN(value) === normalizePN(raw));
+  if (alias) return alias;
+  return '';
+}
+
+function markGroupedCustomVariant(part, code) {
+  const variant = groupedCustomVariant(part, code);
+  return variant ? { ...part, _displayPn: variant, _groupedCustom: true } : part;
 }
 
 // ─── STAGE 4: POS JSON FEED (gzipped, from master.db) ───────────────────────
@@ -2384,7 +2414,7 @@ async function tryFetchPosJson(capturedVersion) {
 // ─── PARSE & LOAD ──────────────────────────────────────────────────────────
 // Worker script as a blob — handles all XLSX parsing off the main thread
 const WORKER_SCRIPT = `
-${supersededNumbers.toString()}
+const supersededNumbers = ${MPEPartNumber.superseded.toString()};
 importScripts('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
 self.onmessage = function(e) {
   const { name, binaryData } = e.data;
@@ -3786,6 +3816,11 @@ function resolveScannedValue(rawValue) {
   // The shared lookup also takes a label payload's part-number field and PACE's brand
   // prefix (exact PN and Make), so other brands' same digits never resolve.
   let candidates = customPart ? [customPart] : lookupScanParts(mappedPN || rawValue);
+  if (!candidates.length && !mappedPN) {
+    // Numeric alternate part numbers can have meaningful leading zeroes;
+    // retain the supplier text instead of sending it through UPC padding.
+    candidates = partsArray.filter(part => part._supersedeAlias && String(part.pn || '').trim() === String(rawValue).trim());
+  }
   // Legacy bindings saved only UPC→"Other". They are incomplete by design:
   // send them through review once more so the operator can enter the custom
   // product, after which the complete details replace the old binding.
@@ -3794,6 +3829,7 @@ function resolveScannedValue(rawValue) {
   // number. Exact first-token matching is intentionally warranty-only so a
   // model scan can safely become the first half of model-then-serial entry.
   if (!mappedPN && candidates.length === 0) candidates = exactWarrantyModelParts(rawValue);
+  if (candidates.length === 1 && typeof markGroupedCustomVariant === 'function') candidates = [markGroupedCustomVariant(candidates[0], rawValue)];
   return { code, mappedPN, candidates, via: '', serial: '', model: '', bindCode: '' };
 }
 
@@ -8655,6 +8691,8 @@ function installCostInput(i, cost) {
 }
 function applyPart(i, part, options) {
   part = withLaborRate(part);
+  const displayVariant = part._displayPn || (typeof groupedCustomVariant === 'function' ? groupedCustomVariant(part, part.pn) : '');
+  if (displayVariant && !part._displayPn) part = { ...part, _displayPn: displayVariant, _groupedCustom: true };
   tbody.querySelector(`tr[data-row="${i}"]`)?.removeAttribute('data-order-discount');
   tbody.querySelector(`tr[data-row="${i}"]`)?.removeAttribute('data-cost-pending');
   const input = tbody.querySelector(`[data-row="${i}"].part-input`);
@@ -8681,10 +8719,12 @@ function applyPart(i, part, options) {
   input.dataset.freeEntry = part._freeEntry ? '1' : '';
   delete input.dataset.partsHold;
   input.dataset.list = part.list || '';
-  input.dataset.partPn = part.pn || '';
+  input.dataset.partPn = (part._groupedCustom && (part._salePn || part.pn)) ? (part._salePn || part.pn) : (part.pn || '');
   input.dataset.partDesc = part.desc || '';
   input.dataset.partMake = part.make || '';
   input.dataset.partCost = part.cost || '';
+  if (part._displayPn) input.dataset.partVariant = part._displayPn;
+  else delete input.dataset.partVariant;
   // Show OG formatted number (with dashes/spaces) if available, else keep current value
   if (part.og && part.og.trim()) input.value = part.og.trim();
   removeSNRow(i);
@@ -13178,7 +13218,7 @@ function sync(){
  if(key!==lastIds){const existing=new Map([...box.children].map(a=>[+a.dataset.cvId,a]));ids.forEach(i=>{const a=existing.get(i)||makeArticle(rowInfo(i));box.append(a);existing.delete(i);});existing.forEach(a=>a.remove());lastIds=key;}
  if(_editLoadedRows)_editLoadedRows.forEach(i=>{if(rowIsEmpty(i))_editLoadedRows.delete(i);});
  const lineKinds=ids.map(i=>({pn:q(`#desc-${i}`)?.querySelector('.note-desc-input')?'Note':'x',noteKind:tbody.querySelector(`tr[data-row="${i}"]`)?.dataset.noteKind})),freeSet=window.MPELedgerData.freeNotes(lineKinds);
- for(const [k,i] of ids.entries()){const r=rowInfo(i),a=q(`[data-cv-id="${i}"]`),wait=scanAwaitingRow(i);a.classList.toggle('cv-await',wait);a.querySelector('.cv-description').placeholder=wait?'Type part to match':'';a.classList.toggle('cv-note-under',lineKinds[k].pn==='Note'&&!freeSet.has(lineKinds[k]));a.classList.toggle('cv-added',editLineAdded(i));a.classList.toggle('cv-mismatch',editLineMismatch(i));a.classList.toggle('cv-note-line',!!r.desc?.querySelector('.note-desc-input'));const held=r.part?.dataset.partsHold==='1';a.querySelector('[data-cv-prices]').hidden=!held;a.querySelector('[data-cv-serial]').hidden=wait||!!r.note||r.sn.length>0||_docType==='quote'||!String(r.name||'').trim();const values={desc:wait?'':r.name,cost:plain(r.cost),margin:r.charged>0?pctText(marginPercent(r.cost,r.charged)):'',discount:r.price?.dataset.cvDiscountRate?`${r.price.dataset.cvDiscountRate}%`:plain(r.off),ea:held&&!r.base?'':plain(r.base),qty:String(r.qty),sub:held&&!r.total?'':plain(r.total)};for(const [k,v] of Object.entries(values)){const el=a.querySelector(`[data-cv-field="${k}"]`);if(el!==document.activeElement)el.value=v;el.disabled=!!q(`#price-input-${i}`)?.disabled;}a.querySelector('.cv-discount').classList.toggle('cv-on',r.off>0||!!r.price?.dataset.cvDiscountRate);const pn=String(r.part?.dataset.partPn||'').trim();{const el=a.querySelector('.cv-pn');if(el!==document.activeElement){el.value=wait?scanIssues.get(i).rawValue:pn&&pn.toUpperCase()!==String(r.name).trim().toUpperCase()?pn:'';el.hidden=!el.value;MPECopyPn.append(el.parentNode,wait?'':el.value);}}
+ for(const [k,i] of ids.entries()){const r=rowInfo(i),a=q(`[data-cv-id="${i}"]`),wait=scanAwaitingRow(i);a.classList.toggle('cv-await',wait);a.querySelector('.cv-description').placeholder=wait?'Type part to match':'';a.classList.toggle('cv-note-under',lineKinds[k].pn==='Note'&&!freeSet.has(lineKinds[k]));a.classList.toggle('cv-added',editLineAdded(i));a.classList.toggle('cv-mismatch',editLineMismatch(i));a.classList.toggle('cv-note-line',!!r.desc?.querySelector('.note-desc-input'));const held=r.part?.dataset.partsHold==='1';a.querySelector('[data-cv-prices]').hidden=!held;a.querySelector('[data-cv-serial]').hidden=wait||!!r.note||r.sn.length>0||_docType==='quote'||!String(r.name||'').trim();const values={desc:wait?'':r.name,cost:plain(r.cost),margin:r.charged>0?pctText(marginPercent(r.cost,r.charged)):'',discount:r.price?.dataset.cvDiscountRate?`${r.price.dataset.cvDiscountRate}%`:plain(r.off),ea:held&&!r.base?'':plain(r.base),qty:String(r.qty),sub:held&&!r.total?'':plain(r.total)};for(const [k,v] of Object.entries(values)){const el=a.querySelector(`[data-cv-field="${k}"]`);if(el!==document.activeElement)el.value=v;el.disabled=!!q(`#price-input-${i}`)?.disabled;}a.querySelector('.cv-discount').classList.toggle('cv-on',r.off>0||!!r.price?.dataset.cvDiscountRate);const pn=String(r.part?.dataset.partVariant||r.part?.dataset.partPn||'').trim();{const el=a.querySelector('.cv-pn');if(el!==document.activeElement){el.value=wait?scanIssues.get(i).rawValue:pn&&pn.toUpperCase()!==String(r.name).trim().toUpperCase()?pn:'';el.hidden=!el.value;MPECopyPn.append(el.parentNode,wait?'':el.value);}}
  const check=a.querySelector('[data-cv-field="restock"]'),source=r.tr.querySelector('.reorder-toggle');check.checked=!!source?.checked;check.disabled=!!source?.disabled;syncSerials(a,r);}
  const locked=!editable();qa('#cvEntry,#cvOrderValue,#cvOrderMoney,#cvOrderPercent,#cvOrderBefore,#cvOrderAfter,#cvNote,[data-cv-field],[data-cv-sn],[data-cv-clear],[data-cv-note-below],[data-cv-prices],[data-cv-serial],[data-cv-drag],[data-cv-pn]').forEach(el=>el.disabled=locked||(el.matches('[data-cv-field]')&&!!q(`#price-input-${el.dataset.cvRow}`)?.disabled));
  const qv=q('.cv-quote');qv.hidden=_docType!=='quote';qa('[data-cv-toggle]').forEach(e=>e.checked=!!q('#tg'+e.dataset.cvToggle)?.checked);q('#cvCardFee').checked=q('#cardFeeBtn').classList.contains('active');

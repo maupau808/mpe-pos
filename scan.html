@@ -1489,12 +1489,34 @@ function setFeedState(state, help) {
 // fills it with the one NEWER number that replaces this row. Returns the old
 // numbers for the first kind, or null for the second.
 function supersededNumbers(p) {
-  const make = String(p.make || '').trim();
-  const raw = String(p.sup || '').replace(/^\s*also known as:/i, '').trim();
-  if (!raw) return null;
-  if (!/^(scag|hydro-?gear|kawasaki|wright)$/i.test(make) && !/[;,]/.test(raw)) return null;
-  const values = raw.split(/[;,]/).map(n => n.trim()).filter(n => n && n !== p.pn);
-  return values.length ? values : null;
+  return MPEPartNumber.superseded(p);
+}
+
+// Verified supplier UPC -> variant bindings for the grouped Shindaiwa custom
+// rows. The normal POS code feed remains UPC -> shared Master item; this layer
+// keeps the scanned variant visible without changing identity or price.
+const VERIFIED_GROUPED_VARIANT_UPCS = Object.freeze({
+  '00015117000249': '09501', '00015117000294': '09503', '00015117000331': '09505',
+  '00743184001257': '09510', '00015117000256': '10501', '00015117000300': '10503',
+  '00015117000348': '10505', '00743184001219': '10510', '00015117000263': '13001',
+  '00015117000317': '13003', '00015117000355': '13005', '00743184001226': '13010',
+  '00015117000270': '15501', '00015117000324': '15503', '00015117000423': '908003',
+  '00015117000393': '909501', '00015117000430': '909503', '00015117000904': '909505',
+  '00015117000409': '910501', '00015117000447': '910503', '00743184004173': '910505',
+  '00015117000416': '913001', '00015117000454': '913003', '00743184004180': '913005'
+});
+function groupedCustomVariant(part, code) {
+  if (!part || String(part.make || '').trim().toUpperCase() !== 'SHINDAIWA') return '';
+  if (!/^SHINDAIWA(?:GREEN)?LINE\d+$/.test(normalizePN(part._salePn || part.pn))) return '';
+  const scanned = VERIFIED_GROUPED_VARIANT_UPCS[canonicalScannedCode(code)];
+  if (scanned) return scanned;
+  const raw = String(code || '').trim();
+  const alias = String(part.sup || '').split(/[;,]/).map(value => value.trim()).find(value => normalizePN(value) === normalizePN(raw));
+  return alias || (/^\d/.test(String(part.pn || '').trim()) ? String(part.pn).trim() : '');
+}
+function markGroupedCustomVariant(part, code) {
+  const variant = groupedCustomVariant(part, code);
+  return variant ? { ...part, _displayPn: variant, _groupedCustom: true } : part;
 }
 
 async function loadPosJsonBytes(arrayBuffer, sourceLabel) {
@@ -1951,8 +1973,13 @@ function resolveScannedValue(rawValue) {
   const mappedPN = code ? partCodeMap[code] : '';
   // A bound code is authoritative and never falls through: if its part is gone
   // from Master that is an orphan to report, not a reason to guess again.
-  if (mappedPN) return { code, mappedPN, candidates: lookupScanParts(mappedPN), via: 'code' };
-  let c = lookupScanParts(rawValue);       if (c.length) return { code, mappedPN, candidates: c, via: 'direct' };
+  if (mappedPN) {
+    const candidates = lookupScanParts(mappedPN);
+    return { code, mappedPN, candidates: candidates.length === 1 && typeof markGroupedCustomVariant === 'function' ? [markGroupedCustomVariant(candidates[0], rawValue)] : candidates, via: 'code' };
+  }
+  let c = lookupScanParts(rawValue);
+  if (!c.length) c = partsArray.filter(part => part._supersedeAlias && String(part.pn || '').trim() === String(rawValue).trim());
+  if (c.length) return { code, mappedPN, candidates: c.length === 1 && typeof markGroupedCustomVariant === 'function' ? [markGroupedCustomVariant(c[0], rawValue)] : c, via: 'direct' };
   c = exactWarrantyModelParts(rawValue);   if (c.length) return { code, mappedPN, candidates: c, via: 'model' };
   // Last, so a real part number never loses to a serial rule.
   c = unitSerialCandidates(rawValue);      if (c.length) return { code, mappedPN, candidates: c, via: 'serial' };
@@ -4043,7 +4070,7 @@ function renderPaneTabs() {
 function showPricePart(part, serial = '') {
   const value = pricing(part);
   showHero({ make: part.make, desc: part.desc, price: value.price, was: value.was,
-    onSale: value.onSale, meta: [part.pn, serial && `Serial ${serial}`].filter(Boolean).join(' · '), cost: Number(part.cost) || 0 });
+    onSale: value.onSale, meta: [part._displayPn || part.pn, serial && `Serial ${serial}`].filter(Boolean).join(' · '), cost: Number(part.cost) || 0 });
 }
 function serialModel() { return partsArray.find(part => !part._supersedeAlias && normalizePN(part.pn) === normalizePN(serialDraft.pn) && part.warranty); }
 function saveSerialDraft(next) {

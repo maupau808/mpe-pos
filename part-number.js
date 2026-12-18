@@ -77,7 +77,19 @@
     return { find, findLoose, lookup: query => lookup(query, find, findLoose, makeOf) };
   }
 
-  const api = { norm, looseKey, lookup, index, DISTRIBUTOR_PREFIXES };
+  // Old numbers a part replaces, from its Sup field ("also known as: A; B"), as POS reads it:
+  // always for Scag, Hydro-Gear, Kawasaki and Wright; for other makes only when Sup lists
+  // several numbers. Null when none. Python twin: superseded() in Server/part_number.py.
+  function superseded(p) {
+    const make = String(p.make || '').trim();
+    const raw = String(p.sup || '').replace(/^\s*also known as:/i, '').trim();
+    if (!raw) return null;
+    if (!/^(scag|hydro-?gear|kawasaki|wright)$/i.test(make) && !/[;,]/.test(raw)) return null;
+    const values = raw.split(/[;,]/).map(n => n.trim()).filter(n => n && n !== p.pn);
+    return values.length ? values : null;
+  }
+
+  const api = { norm, looseKey, lookup, index, superseded, DISTRIBUTOR_PREFIXES };
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.MPEPartNumber = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
