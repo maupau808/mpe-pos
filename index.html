@@ -1392,7 +1392,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.17.3';
+const POS_RELEASE = '2026.12.17.4';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -2287,9 +2287,12 @@ function loadKeyFromDB(key) {
 // fills it with the one NEWER number that replaces this row. Returns the old
 // numbers for the first kind, or null for the second.
 function supersededNumbers(p) {
-  if (!/^(scag|hydro-?gear|kawasaki|wright)$/i.test(String(p.make || '').trim())) return null;
-  return String(p.sup || '').replace(/^\s*also known as:/i, '').split(/[;,]/)
-    .map(n => n.trim()).filter(n => n && n !== p.pn);
+  const make = String(p.make || '').trim();
+  const raw = String(p.sup || '').replace(/^\s*also known as:/i, '').trim();
+  if (!raw) return null;
+  if (!/^(scag|hydro-?gear|kawasaki|wright)$/i.test(make) && !/[;,]/.test(raw)) return null;
+  const values = raw.split(/[;,]/).map(n => n.trim()).filter(n => n && n !== p.pn);
+  return values.length ? values : null;
 }
 
 // ─── STAGE 4: POS JSON FEED (gzipped, from master.db) ───────────────────────
@@ -2306,7 +2309,8 @@ async function loadPosJsonBytes(arrayBuffer, sourceLabel) {
     parts.push(e);
     const oldNumbers = supersededNumbers(e); // mirrors worker
     if (oldNumbers) for (const n of oldNumbers) parts.push({ ...e, pn: n, og: e.og || e.pn, _supersedeAlias: true, _supersededFrom: n, _salePn: e.pn, _saleOg: e.og });
-    else if (e.sup && e.sup !== e.pn) parts.push({ ...e, pn: e.sup, og: e.pn, _supersedeAlias: true, _salePn: e.pn, _saleOg: e.og });
+    else if (e.sup && e.sup !== e.pn) for (const n of String(e.sup).split(/[;,]/).map(v => v.trim()).filter(Boolean))
+      parts.push({ ...e, pn: n, og: e.pn, _supersedeAlias: true, _salePn: e.pn, _saleOg: e.og });
   }
   // A successful current feed is authoritative. Missing/invalid rules mean no
   // automatic sale, never "keep yesterday's sale" in memory.
@@ -2420,7 +2424,8 @@ self.onmessage = function(e) {
       parts.push(entry);
       const oldNumbers = supersededNumbers(entry);
       if (oldNumbers) for (const n of oldNumbers) parts.push({ ...entry, pn: n, og: og || pn, _supersedeAlias: true, _supersededFrom: n, _salePn: pn, _saleOg: og });
-      else if (sup && sup !== pn) parts.push({ ...entry, pn: sup, og: pn, _supersedeAlias: true, _salePn: pn, _saleOg: og });
+      else if (sup && sup !== pn) for (const n of String(sup).split(/[;,]/).map(v => v.trim()).filter(Boolean))
+        parts.push({ ...entry, pn: n, og: pn, _supersedeAlias: true, _salePn: pn, _saleOg: og });
     });
     self.postMessage({ ok: true, parts, sheetName: targetName });
   } catch(err) {
@@ -2503,7 +2508,8 @@ function parseAndLoadSync(name, binaryData) {
       partsArray.push(entry);
       const oldNumbers = supersededNumbers(entry);
       if (oldNumbers) for (const n of oldNumbers) partsArray.push({ ...entry, pn: n, og: og || pn, _supersedeAlias: true, _supersededFrom: n, _salePn: pn, _saleOg: og });
-      else if (sup && sup !== pn) partsArray.push({ ...entry, pn: sup, og: pn, _supersedeAlias: true, _salePn: pn, _saleOg: og });
+      else if (sup && sup !== pn) for (const n of String(sup).split(/[;,]/).map(v => v.trim()).filter(Boolean))
+        partsArray.push({ ...entry, pn: n, og: pn, _supersedeAlias: true, _salePn: pn, _saleOg: og });
     });
     loaded = true;
     warmUpSearch();
