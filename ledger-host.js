@@ -344,13 +344,19 @@
         editSession: request => webEditSession(p, request),
         embedEdit: (request, handlers) => webEmbedSession(p, w, request, handlers),
         pdfRefresh: false,
-        // The page's own Google token (drive.readonly) reads the file; kept in memory for the life of the page.
+        // Ask Drive for the version first so open History pages see payment and void results.
         qboHistory: typeof w.DecompressionStream === 'function' ? async known => {
-          if (known === 'web') return { unchanged: true };
-          const resp = await w.fetch('https://www.googleapis.com/drive/v3/files/' + QBO_FILE_ID + '?alt=media', { headers: { Authorization: 'Bearer ' + token() } });
-          if (resp.status === 401 || resp.status === 403) throw notSignedIn();
-          if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status);
-          return { data: await new w.Response(resp.body.pipeThrough(new w.DecompressionStream('gzip'))).json(), modifiedTime: 'web' };
+          const url = 'https://www.googleapis.com/drive/v3/files/' + QBO_FILE_ID;
+          const read = async query => {
+            const resp = await w.fetch(url + query, { headers: { Authorization: 'Bearer ' + token() }, cache: 'no-store' });
+            if (resp.status === 401 || resp.status === 403) throw notSignedIn();
+            if (!resp.ok || !resp.body) throw new Error('HTTP ' + resp.status);
+            return resp;
+          };
+          const { modifiedTime } = await (await read('?fields=modifiedTime')).json();
+          if (known && known === modifiedTime) return { unchanged: true, modifiedTime };
+          const resp = await read('?alt=media');
+          return { data: await new w.Response(resp.body.pipeThrough(new w.DecompressionStream('gzip'))).json(), modifiedTime };
         } : undefined,
       };
     }

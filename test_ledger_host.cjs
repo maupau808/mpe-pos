@@ -93,7 +93,7 @@ test('no Payments tab: the page says so, everything else loads, Mark paid keeps 
   const host = K.createHost(env, { document: { getElementById: id => (id === 'hostNote' ? note : null) } });
   const [pays, marks] = await Promise.all([host.readPayments(), host.readMarks()]);
   assert.deepEqual(pays, [L.PAYMENT_COLUMNS.slice()]);
-  assert.deepEqual(marks, { dues: {}, dates: {}, orderNotes: {}, drafts: {}, edits: {}, cancels: {}, before: {}, prints: {}, pdfs: {}, log: {}, sent: {}, paylinks: {}, editLog: {} });
+  assert.deepEqual(marks, { qboVoids: {}, dues: {}, dates: {}, orderNotes: {}, drafts: {}, edits: {}, cancels: {}, before: {}, prints: {}, pdfs: {}, log: {}, sent: {}, paylinks: {}, editLog: {} });
   assert.equal(note.textContent, 'Payments tab not set up yet');
   assert.equal(note.hidden, false);
   await assert.rejects(host.appendPaymentRows([pay('pay_e')]), e => e.code === 'payments_missing');
@@ -109,7 +109,7 @@ test('marks: email_draft and edit rows never count as payments; readMarks return
   assert.throws(() => L.buildMarkRow({ kind: 'cash', txnId: 'T-1' }));
   const rows = [L.PAYMENT_COLUMNS.slice(), draft, edit];
   assert.deepEqual(L.parsePayments(rows), []);
-  assert.deepEqual(L.parseMarks(rows), { dues: {}, dates: {}, orderNotes: {}, drafts: { 'T-1': '2026-10-20' }, edits: { 'T-1': '2026-10-25' }, cancels: {}, before: {}, prints: {}, pdfs: {}, sent: {}, paylinks: {}, editLog: { 'T-1': [{ at: '2026-10-25T20:00:00.000Z', date: '2026-10-25', rows: null }] },
+  assert.deepEqual(L.parseMarks(rows), { qboVoids: {}, dues: {}, dates: {}, orderNotes: {}, drafts: { 'T-1': '2026-10-20' }, edits: { 'T-1': '2026-10-25' }, cancels: {}, before: {}, prints: {}, pdfs: {}, sent: {}, paylinks: {}, editLog: { 'T-1': [{ at: '2026-10-25T20:00:00.000Z', date: '2026-10-25', rows: null }] },
     log: { 'T-1': [{ kind: 'email_draft', date: '2026-10-20', at: '2026-10-20T20:00:00.000Z', place: '9', note: '' }] } });
   // Prints, PDFs and PDF opens: never payments, one timeline entry each, oldest stays first.
   const out = [L.buildMarkRow({ kind: 'print', txnId: 'T-1', invoice_number: 'L21001', place: '2' }, Date.parse('2026-10-21T20:00:00Z')),
@@ -293,7 +293,7 @@ test('register: an in-place save of a Ledger edit leaves an edit mark; nothing e
   assert.match(html, /if \(identity\.ledgerEdit\) order\.ledgerEdit = true;/);
   assert.match(html, /if \(order\.ledgerEdit\) \{\s*const kept = peekEditBefore\(txnId\);\s*if \(writeMode === '\(updated existing\)' \|\| kept !== null\)/);
   assert.match(html, /queueLedgerEditMark\(order, txnId, note, editMarkId\(txnId, rows\)\)/);
-  assert.match(html, /<script src="ledger-data\.js\?v=\d{4}\.\d{2}\.\d{2}\.\d+"><\/script>\s*<script src="ledger-host\.js"><\/script>/);
+  assert.match(html, /<script src="ledger-data\.js\?v=(\d{4}\.\d{2}\.\d{2}\.\d+)"><\/script>\s*<script src="ledger-host\.js\?v=\1"><\/script>/);
 });
 
 test('scanner: a burst the register proves is a scan leaves Ledger, restores the search, and shows the sale tab', () => {
@@ -388,18 +388,24 @@ test('Refresh from QuickBooks: only the Mac app (preload gives qboRefresh on dar
   assert.match(preload, /process\.platform === 'darwin' \? \{ qboRefresh:/);
   assert.match(preload, /process\.platform === 'darwin' \? \{ qboRefreshOne:/);
 });
-test('website: the page token reads the pinned Drive file (alt=media), gunzips it, and asks Drive once per page', async () => {
+test('website: the page token reads the pinned Drive file (alt=media), gunzips it, and downloads again only after a change', async () => {
   const calls = [];
+  let modifiedTime = 'v1';
   const parent = { sheetsGet() {}, googleSessionAvailable: () => true, localStorage: { getItem: k => (k === 'gToken' ? 'fixture-token' : null) } };
   const w = { parent, document: undefined, DecompressionStream, Response,
-    fetch: async (url, init) => { calls.push([url, init.headers.Authorization]); return new Response(zlib.gzipSync(JSON.stringify(QBO))); } };
-  w.parent = parent;
+    fetch: async (url, init) => {
+      assert.equal(init.headers.Authorization, 'Bearer fixture-token');
+      calls.push(url);
+      return url.endsWith('?fields=modifiedTime') ? Response.json({modifiedTime}) : new Response(zlib.gzipSync(JSON.stringify(QBO)));
+    } };
   const host = K.createHost(K.environment(w), w);
-  const first = await host.readQboHistory('');
-  assert.deepEqual(first, { data: QBO, modifiedTime: 'web' });
-  assert.deepEqual(calls, [[`https://www.googleapis.com/drive/v3/files/1TVEYXRKC8E_Db-46IUBPSCkQaBBROWBF?alt=media`, 'Bearer fixture-token']]);
-  assert.deepEqual(await host.readQboHistory('web'), { unchanged: true });
-  assert.equal(calls.length, 1);
+  assert.deepEqual(await host.readQboHistory(''), { data: QBO, modifiedTime });
+  assert.deepEqual(await host.readQboHistory('v1'), { unchanged: true, modifiedTime });
+  modifiedTime = 'v2';
+  assert.deepEqual(await host.readQboHistory('v1'), { data: QBO, modifiedTime });
+  const url = 'https://www.googleapis.com/drive/v3/files/' + K.QBO_FILE_ID;
+  const meta = url + '?fields=modifiedTime', file = url + '?alt=media';
+  assert.deepEqual(calls, [meta, file, meta, meta, file]);
   w.fetch = async () => new Response('no', { status: 401 });
   await assert.rejects(host.readQboHistory(''), e => e.code === 'not_signed_in');
   w.fetch = async () => new Response('no', { status: 500 });

@@ -269,15 +269,21 @@
   }
 
   // Buttons for one record, strongest first. Each: { act, label, primary?, quiet?, menu?, disabled?, why? }.
+  const canVoidQbo = r => isQbo(r) && r.kind === 'invoice' && r.qboStatus === 'open' && UNPAID.has(r.state) &&
+    !!r.syncToken && !r.duplicateInvoice && !!(r.company || r.name) && !r.voidWaiting && r.total > 0 &&
+    Number.isSafeInteger(Math.round(r.total * 100)) && r.balance === r.total && r.qboBalance === r.total &&
+    !r.qboPending && !r.paymentsLive.length && !Object.keys(r.qboLedger).length;
+  const voidDetails = r => JSON.stringify({ syncToken: r.syncToken, customerId: r.customerId, date: r.date, totalCents: Math.round(r.total * 100) });
   function actionsFor(r, canPdf, helcim) { // helcim: { connected, link } for Add pay link (only when History runs in the app with Helcim set up)
     const a = [];
     if (isQbo(r)) { // a copy from QuickBooks: no edit, but it can be emailed (the same PDF as Print, no pay link). An open invoice takes payments (the Mac sends each to QuickBooks).
       if (qboOpenQuote(r) && !r.convertedTo) a.push({ act: 'toSale', label: 'Convert to invoice', primary: true });
-      if (r.kind === 'invoice' && UNPAID.has(r.state)) a.push({ act: 'pay', label: r.paid > 0 ? `Take payment · ${money(r.balance)} left` : 'Take payment', primary: true });
+      if (r.kind === 'invoice' && !r.voidWaiting && UNPAID.has(r.state)) a.push({ act: 'pay', label: r.paid > 0 ? `Take payment · ${money(r.balance)} left` : 'Take payment', primary: true });
       if (r.kind === 'invoice' && (r.paymentsLive || []).length) a.push({ act: 'undoPay', label: r.paymentsLive.length > 1 ? 'Undo last payment' : 'Undo payment' });
       a.push({ act: 'reprint', label: 'Print' });
       if (canPdf) a.push({ act: 'pdf', label: 'Download' });
       if (r.state !== 'void' && r.state !== 'cancelled') a.push({ act: 'email', label: 'Email' });
+      if (canVoidQbo(r)) a.push({ act: 'qboVoid', label: 'Void', quiet: true });
       a.push({ act: 'copy', label: 'Copy to new sale', quiet: true });
       if (r.name || r.company) a.push({ act: 'newInvoice', label: 'New invoice for this customer', quiet: true });
       return a;
@@ -516,7 +522,12 @@
   function saveUi(storage, ui) { try { storage.setItem(STORE_KEY, JSON.stringify(ui)); return true; } catch (_) { return false; } }
 
   // The one line that replaces Mark paid / Undo on a QuickBooks record.
-  const qboNote = r => (!isQbo(r) ? '' : r.kind !== 'invoice' ? 'From QuickBooks' : r.qboRefused ? `QuickBooks did not take the payment: ${r.qboRefused}. Undo it and check the invoice.` : r.qboPending ? 'Sending to QuickBooks. The Mac does it within a minute or two.' : r.state === 'paid' ? 'Paid in QuickBooks' : r.state === 'void' ? 'Void in QuickBooks' : 'Open in QuickBooks');
+  const qboNote = r => (!isQbo(r) ? '' : r.kind !== 'invoice' ? 'From QuickBooks' :
+    r.voidUncertain ? 'Void not confirmed. Check this invoice in QuickBooks before taking payment.' :
+    r.voidWaiting ? (Date.now() - Date.parse(r.voidRequest.at) >= QBO_RECHECK_MS ?
+      'Void request expired without confirmation. Check QuickBooks before taking payment.' :
+      'Waiting for QuickBooks to confirm the void. This can take up to 10 minutes.') :
+    r.voidRefused ? `QuickBooks did not void this invoice. ${r.voidRefused}` : r.qboRefused ? `QuickBooks did not take the payment: ${r.qboRefused}. Undo it and check the invoice.` : r.qboPending ? 'Sending to QuickBooks. The Mac does it within a minute or two.' : r.state === 'paid' ? 'Paid in QuickBooks' : r.state === 'void' ? 'Void in QuickBooks' : 'Open in QuickBooks');
 
   // "QuickBooks as of Sat 2:04 AM" (Honolulu) from the file's own generatedAt; stale after 4 days (96 hours).
   const QBO_STALE_HOURS = 96;
@@ -1055,8 +1066,8 @@
     cancel: 'Cancel: not for void, internal, converted or QuickBooks records' };
   function railActsHtml(acts, busy) {
     const big = acts.find(a => a.primary), off = busy ? ' disabled' : '';
-    const pick = ([k, label]) => acts.find(a => a.act === k || (k === 'cancel' && a.act === 'uncancel')) || { act: k, label, disabled: true, why: RAIL_WHY[k] };
-    const box = a => `<button type="button" class="box${a.act === 'cancel' ? ' del' : ''}" data-act="${a.act}"${a.disabled || busy ? ' disabled' : ''}${a.why ? ` title="${esc(a.why)}"` : ''}>${ICON[a.act] || ''}<span>${busy === a.act ? 'Saving…' : esc(a.label)}</span></button>`;
+    const pick = ([k, label]) => acts.find(a => a.act === k || (k === 'cancel' && (a.act === 'uncancel' || a.act === 'qboVoid'))) || { act: k, label, disabled: true, why: RAIL_WHY[k] };
+    const box = a => `<button type="button" class="box${a.act === 'cancel' || a.act === 'qboVoid' ? ' del' : ''}" data-act="${a.act}"${a.disabled || busy ? ' disabled' : ''}${a.why ? ` title="${esc(a.why)}"` : ''}>${ICON[a.act === 'qboVoid' ? 'cancel' : a.act] || ''}<span>${busy === a.act ? 'Saving…' : esc(a.label)}</span></button>`;
     return (big ? `<button type="button" class="btn primary big" data-act="${big.act}"${off}>${ICON[big.act] || ''}<span>${busy === big.act ? 'Saving…' : esc(big.label.replace(/ · .*$/, ''))}</span></button>` : '')
       + `<div class="b3">${RAIL_BOXES.map(x => box(pick(x))).join('')}</div>`
       + `<button type="button" class="btn quiet mbtn" data-act="railMore" aria-haspopup="menu"${off}>More${ICON.down}</button>`;
@@ -1285,6 +1296,7 @@
       loadQbo();
       if (st.want && st.phase === 'ready') showSale(st.want);
       if (st.phase === 'ready') { if (ui.section === 'invoices') helcimCheck(false); else helcimReady(); }
+      return fresh;
     }
     function setRecords(list) { st.records = decorate(list); st.rev++; st.view = null; }
     const frameHidden = () => { try { return !!(root.frameElement && root.frameElement.hidden); } catch (_) { return false; } }; // the website's History iframe
@@ -1297,6 +1309,18 @@
       failed: () => toast('QuickBooks history could not load. Showing the sales sheet only.'),
       done: () => { if (st.phase === 'ready') { draw(); if (st.want) showSale(st.want, true); } },
     });
+
+    // A visible invoice waiting for confirmation follows the existing Drive refresh cycle.
+    function watchVoid(r) {
+      clearTimeout(st.voidTimer);
+      if (!r?.voidWaiting || doc.hidden || frameHidden()) return;
+      const delay = Math.max(1000, (st.qboAt || Date.now()) + QBO_RECHECK_MS - Date.now());
+      st.voidTimer = setTimeout(() => {
+        if (doc.hidden || frameHidden() || ui.sel !== r.txnId || st.edit) return;
+        st.qboAt = 0;
+        loadQbo();
+      }, delay);
+    }
 
     // Read local settings again on opening Invoices or an invoice email so changes apply immediately.
     const linkMark = r => (st.marks.paylinks || {})[r.txnId] || (st.marks.paylinks || {})[r.number];
@@ -1574,6 +1598,7 @@
 
     function drawRecord(r) {
       if (st.edit) return drawEditRail();
+      watchVoid(r);
       if (!r) { $('note').innerHTML = ''; $('paper').innerHTML = '<div class="empty">Pick a sale on the left.</div>'; $('rail').innerHTML = ''; st.docKey = ''; return; }
       const back = st.backTo && st.cust && st.cust.map.get(st.backTo);
       $('note').innerHTML = (back ? `<div class="note-plain"><a class="rec" href="#" data-act="backCust">&larr; Back to ${esc(back.company || back.name)}</a></div>` : '') + (r.state === 'void' && isQbo(r)
@@ -1596,7 +1621,7 @@
       // What used to be pills: quiet lines under the money, a dot only for what needs attention.
       const notes = [awaitingPickup(r) && { text: 'Presold, awaiting pickup', tone: 'warn' }, creditDue(r) && { text: creditDue(r), tone: 'late' },
         r.movedText && { text: r.movedText, tone: 'ok' }, pendingIds().has(r.txnId) ? { text: 'Saved on this computer, not shared yet' } : parkedIds().has(r.txnId) && { text: 'Last change needs a look', tone: 'late' },
-        qn && { text: qn, tone: r.qboRefused ? 'late' : '' }, stale ? { text: `Emailed ${fmtD(stale)}, changed since`, tone: 'warn' } : sent ? { text: `Emailed ${fmtD(sent)}` } : draft && { text: `Draft made ${fmtD(draft)}` },
+        qn && { text: qn, tone: r.qboRefused || r.voidRefused ? 'late' : r.voidWaiting ? 'warn' : '' }, stale ? { text: `Emailed ${fmtD(stale)}, changed since`, tone: 'warn' } : sent ? { text: `Emailed ${fmtD(sent)}` } : draft && { text: `Draft made ${fmtD(draft)}` },
         st.helcimOk && r.kind === 'invoice' && rawLink(r) && UNPAID.has(r.state) && !staleLink(r) && !linkFor(r) &&
           { text: cents(r.balance) !== cents(r.total) ? 'Pay link withheld after partial payment' : 'Check payment methods in Helcim before adding a new link', tone: 'warn' },
         r.kind === 'invoice' && staleLink(r) && { text: 'Pay link needs a new link: the total changed', tone: 'warn' },
@@ -1832,6 +1857,11 @@
     }
     function markPaid(r, method, amount) {
       run('pay', async () => {
+        if (isQbo(r)) {
+          const fresh = await freshQboInvoice(r);
+          if (!fresh || fresh.voidWaiting || !UNPAID.has(fresh.state) || fresh.balance < amount || fresh.number !== r.number)
+            return 'Could not verify the open balance. Check the invoice before taking payment.';
+        }
         const rows = paymentRowsFor(r, method, st.today, host().place, Date.now(), amount), payId = rows[0][0];
         await host().appendPaymentRows(rows);
         const left = cents(r.balance - amount);
@@ -2097,6 +2127,7 @@
       if (k === 'newInvoice') return openSale('newInvoice', r, `A new invoice for ${who(r)}`);
       if (k === 'edit') return host().editEmbed ? startEmbed(r) : openSale('edit', r, `${r.number}`); // no popup (Trevor, Nov 1): the copy before the edit is kept
       if (k === 'retype') return typeMenu(r, el);
+      if (k === 'qboVoid') return confirmQboVoid(r);
       if (k === 'cancel') return confirmCancel(r);
       if (k === 'uncancel') return setCancel(r, 'uncancel');
       if (k === 'dateOpen') return dateOpen(r);
@@ -2185,6 +2216,34 @@
       ed.err = '';
       saveCustomer(c, memoFields(c, ed.text), ed);
     }
+    // The Bridge holds a request only. Keep the balance until the QuickBooks export says void.
+    function confirmQboVoid(r) {
+      if (!canVoidQbo(r)) return;
+      const d = $('confirm'), details = voidDetails(r), customer = who(r), number = r.number;
+      $('confirmText').innerHTML = `<b>Void QuickBooks invoice #${esc(number)}?</b><br>${esc(customer)} · ${money(r.total)}<br>This cannot be undone.`;
+      $('confirmNo').textContent = 'Keep invoice';
+      $('confirmOk').textContent = 'Void in QuickBooks';
+      d.returnValue = '';
+      d.onclose = () => {
+        if (d.returnValue !== 'ok') return;
+        run('qboVoid', async () => {
+          const fresh = await freshQboInvoice(r);
+          if (!fresh || !canVoidQbo(fresh) || voidDetails(fresh) !== details || who(fresh) !== customer || fresh.number !== number)
+            return 'Could not verify this unpaid invoice. Check it again before voiding.';
+          const row = L.buildMarkRow({ id: 'qbo_void_' + root.crypto.randomUUID(), kind: 'qbo_void',
+            txnId: fresh.txnId, invoice_number: number, note: details, place: host().place || 'POS' });
+          try { await host().appendPaymentRows([row]); }
+          catch (e) { if (!e.queued) throw e; return 'Void request saved on this computer. Waiting to share it.'; }
+          return `Void requested for #${number}.`;
+        });
+      };
+      d.showModal();
+    }
+    // Recheck the shared Payments rows after confirmation, including requests from other computers.
+    async function freshQboInvoice(r) {
+      const fresh = await load(true) && recById(r.txnId);
+      return fresh && isQbo(fresh) && fresh.kind === 'invoice' ? fresh : null;
+    }
     // Cancel sale: one 'cancel' mark on the Payments tab (ledger-data.js CANCEL). A payment must be undone first.
     function confirmCancel(r) {
       if ((r.paymentsLive || []).length) return toast(r.kind === 'quote' ? 'This quote has a deposit. Undo the deposit first.' : 'This invoice has a payment. Undo the payment first.');
@@ -2232,7 +2291,7 @@
       return menuItems(r, acts, typeChoices(r), extra);
     }
     // More in the panel: the same menu minus what the panel already shows (the big button, Print, Email, Edit, Download, Cancel).
-    const BOXED = new Set(['reprint', 'email', 'edit', 'pdf', 'cancel', 'uncancel']);
+    const BOXED = new Set(['reprint', 'email', 'edit', 'pdf', 'cancel', 'uncancel', 'qboVoid']);
     function railMenu(r) {
       const big = (actionsFor(r, !!(host() && host().downloadPdf), helcimState(r)).find(a => a.primary) || {}).act;
       return recordMenu(r).filter(([k]) => !BOXED.has(k) && k !== big);
@@ -2496,7 +2555,7 @@
       resume() {
         const now = Date.now();
         if (st.hideAt && st.hideAt <= now) draw();
-        else hideTimer(now);
+        else { hideTimer(now); watchVoid(byId(ui.sel)); }
       },
     });
     doc.addEventListener('visibilitychange', () => {

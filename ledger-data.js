@@ -67,7 +67,7 @@
   const METHODS = Object.freeze(['cash', 'check', 'ach', 'card_terminal', 'sheffield', 'helcim_card', 'helcim_ach', 'credit_given', 'credit_used']); // helcim_*: payments Helcim reported (helcimPaymentRows); credit_*: store credit
   // Labels for the two store-credit methods (ledger.js owns the rest in its METHOD_LABEL). credit_given on a sale = an overpayment moved off it.
   const CREDIT_LABELS = Object.freeze({ credit_given: 'Moved to store credit', credit_used: 'Store credit' });
-  const MARKS = Object.freeze({ email_draft: 'drafts', edit: 'edits', cancel: 'cancels', uncancel: 'cancels', print: 'prints', pdf: 'pdfs', pdf_open: 'pdfs', email_sent: 'sent', paylink: 'paylinks', due: 'dues', date: 'dates', note: 'orderNotes' }); // paylink: note = url|helcimInvoiceId (parseMarks.paylinks)
+  const MARKS = Object.freeze({ email_draft: 'drafts', edit: 'edits', cancel: 'cancels', uncancel: 'cancels', print: 'prints', pdf: 'pdfs', pdf_open: 'pdfs', email_sent: 'sent', paylink: 'paylinks', due: 'dues', date: 'dates', note: 'orderNotes', qbo_void: 'qboVoids' }); // paylink: note = url|helcimInvoiceId (parseMarks.paylinks)
   const LOGGED = new Set(['email_draft', 'email_sent', 'print', 'pdf', 'pdf_open', 'paylink']); // each one shows in History's timeline
   const PAYMENT_COLUMNS = Object.freeze(['payment_id', 'invoice_number', 'txnId', 'date', 'amount', 'method',
     'note', 'place', 'recorded_at', 'voids', 'customer']); // customer (K): store credit's owner (QuickBooks id, else register key); blank on every other row
@@ -369,21 +369,26 @@
   const orderNoteText = v => Array.from(String(v == null ? '' : v).replace(/\r\n?/g, '\n').replace(/\t/g, ' ')
     .replace(/[\u0000-\u0009\u000B-\u001F\u007F]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '').trim()).slice(0, 2000).join('').trim();
   function buildMarkRow(m, now) {
-    if (!MARKS[m.kind]) throw new Error('mark must be email_draft, email_sent, edit, cancel, uncancel, print, pdf, pdf_open, paylink, due or note');
+    if (!MARKS[m.kind]) throw new Error('mark must be email_draft, email_sent, edit, cancel, uncancel, print, pdf, pdf_open, paylink, due, date, note or qbo_void');
     if ((m.kind === 'due' || m.kind === 'date') && s(m.note) && !validDay(s(m.note))) throw new Error((m.kind === 'due' ? 'due date' : 'date') + ' must be YYYY-MM-DD or empty'); // both kinds: note = a real day or ''
     const at = (now ? new Date(now) : new Date()).toISOString();
     // Keep the url|id contract for older registers. Method flags belong only to this mark.
     const id = m.id ? s(m.id) : 'mark_' + Date.parse(at).toString(36) + Math.random().toString(36).slice(2, 8);
     const flags = m.kind === 'paylink' && m.paymentOptions ? '_methods_' + ['ach', 'card', 'feeSaver'].map(k => m.paymentOptions[k] ? 1 : 0).join('') : '';
     return [id + flags, s(m.invoice_number), s(m.txnId),
-      honoluluToday(at), '0.00', m.kind, m.kind === 'note' ? orderNoteText(m.note) : s(m.note), s(m.place), at, m.kind === 'due' || m.kind === 'date' || m.kind === 'note' ? m.kind : '', ''];
+      honoluluToday(at), '0.00', m.kind, m.kind === 'note' ? orderNoteText(m.note) : s(m.note), s(m.place), at, m.kind === 'due' || m.kind === 'date' || m.kind === 'note' || m.kind === 'qbo_void' ? m.kind : '', ''];
   }
   const BEFORE = 'before:';
   // The note for an edit mark: the sale's Transactions rows before the edit. Over Sheets' cell limit: no copy (the edit still saves).
   const beforeNote = rows => { const t = BEFORE + JSON.stringify(rows || []); return t.length <= 45000 ? t : ''; };
   function parseMarks(rows) {
-    const out = { dues: {}, dates: {}, orderNotes: {}, drafts: {}, edits: {}, cancels: {}, before: {}, prints: {}, pdfs: {}, log: {}, sent: {}, paylinks: {}, editLog: {} };
+    const out = { qboVoids: {}, dues: {}, dates: {}, orderNotes: {}, drafts: {}, edits: {}, cancels: {}, before: {}, prints: {}, pdfs: {}, log: {}, sent: {}, paylinks: {}, editLog: {} };
     for (const o of paymentRows(rows)) {
+      // Sheet order decides which request a QuickBooks result must acknowledge.
+      if (o.method === 'qbo_void' && /^qbo:\d{1,20}$/.test(o.txnId)) {
+        out.qboVoids[o.txnId] = { id: o.payment_id, at: o.recorded_at };
+        continue;
+      }
       // Every edit mark with its time and the rows before it (null when it has no readable copy): the pay-link check (payLinkStale).
       if (o.method === 'edit' && o.txnId) {
         let before = null;
@@ -678,6 +683,12 @@
         qboStatus: s(q.status).toLowerCase(), qboBalance: money(q.balance), qboLedger: q.ledger && typeof q.ledger === 'object' ? q.ledger : {}, qboFailed: q.ledgerFailed && typeof q.ledgerFailed === 'object' ? q.ledgerFailed : {}, qboDue: isoDate(q.dueDate), qboExpires: isoDate(q.expires),
         draftMade: false, draftText: '', paymentsLive: [], _ph: phone.replace(/\D/g, ''),
       };
+      if (kind === 'invoice') {
+        r.syncToken = typeof q.syncToken === 'string' && /^\d{1,20}$/.test(q.syncToken) &&
+          /^\d{1,20}$/.test(q.qboId) && r.txnId === 'qbo:' + q.qboId && /^\d{1,20}$/.test(r.customerId) &&
+          number && number.length <= 100 && !/[\x00-\x1f\x7f]/.test(number) && validDay(q.date) ? q.syncToken : '';
+        r.voidResult = q.voidResult;
+      }
       r._qc = custs.get(r.customerId) || null; // the QuickBooks customer, for the buyer's contact fields
       r._hay = [r.txnId, number, r.date, name, company, phone, email, r.addr, s(q.total), QBO_TITLES[kind],
         ...items.flatMap(i => [i.pn, i.desc, i.serials.join(' ')])].filter(Boolean).join(' ').toLowerCase();
@@ -691,8 +702,12 @@
   // Payments taken in History (Trevor, 2026-11-22): pays = this invoice's live Payments rows (txnId 'qbo:<id>'). The Mac sends each to
   // QuickBooks and lists it in the record's `ledger` ({ payment_id: amount }, written with the balance it changed). What is left =
   // QuickBooks' balance, less live payments not sent yet, plus sent payments since undone. r.qboPending: something still to send.
-  function qboState(r, today, pays) {
+  function qboState(r, today, pays, request) {
     if (r.kind !== 'invoice') { r.state = r.kind; return r; }
+    r.voidRequest = r.qboStatus !== 'void' && request || null;
+    r.voidUncertain = r.qboStatus !== 'void' && r.voidResult?.uncertain === true;
+    r.voidRefused = !r.voidUncertain && r.voidRequest && request.id === r.voidResult?.id ? s(r.voidResult.reason) : '';
+    r.voidWaiting = r.voidUncertain || (!!r.voidRequest && !r.voidRefused);
     const sent = r.qboLedger || {}, liveIds = new Set((pays || []).map(p => p.payment_id));
     const notSent = (pays || []).filter(p => !(p.payment_id in sent)).reduce((a, p) => a + cents(p.amount), 0);
     const undone = Object.keys(sent).filter(id => !liveIds.has(id)).reduce((a, id) => a + cents(money(sent[id])), 0);
@@ -716,7 +731,7 @@
   // Copies, so a re-merge starts clean. A QuickBooks document that is the copy of a register serial sale (addQboBuyers) is left out, unless it
   // still has money owing or the sale is an owing invoice (the number-based payment logic below keeps those).
   const OWING = new Set(['unpaid', 'dueSoon', 'overdue', 'old']);
-  function mergeQbo(sheet, mapped, today, payments) {
+  function mergeQbo(sheet, mapped, today, payments, requests = {}) {
     today = todayIso(today);
     const pays = new Map(); // QuickBooks invoice txnId -> its live Payments rows
     for (const p of livePayments(payments || [])) if (p.txnId.startsWith('qbo:')) (pays.get(p.txnId) || pays.set(p.txnId, []).get(p.txnId)).push(p);
@@ -724,6 +739,12 @@
     const have = new Set(sheet.filter(r => r.number).map(key));
     const qBy = kind => new Map(mapped.filter(r => r.kind === kind && r.number).map(r => [s(r.number).toLowerCase(), r]));
     const qInv = qBy('invoice'), qRcpt = qBy('receipt'), used = new Set();
+    const invoiceIds = new Set(), duplicates = new Set(), duplicateNumbers = new Set();
+    for (const r of mapped) if (r.kind === 'invoice') {
+      if (invoiceIds.has(r.txnId)) duplicates.add(r.txnId);
+      invoiceIds.add(r.txnId);
+      if (qInv.get(r.number.toLowerCase()) !== r) duplicateNumbers.add(r.number.toLowerCase());
+    }
     const hidden = addQboBuyers(sheet, mapped);
     const merged = sheet.map(r => {
       if (r.kind !== 'invoice' || !OWING.has(r.state) || !r.number) return r;
@@ -737,7 +758,10 @@
       return { ...r, paidInQbo: true, balance: left / 100, paid: Math.max(0, (cents(r.total) - left) / 100) };
     });
     const extra = [];
-    for (const r of mapped) if (!used.has(r) && !hidden.has(r) && !(r.number && have.has(key(r)))) extra.push(qboState(r, today, pays.get(r.txnId)));
+    for (const r of mapped) if (!used.has(r) && !hidden.has(r) && !(r.number && have.has(key(r)))) {
+      if (r.kind === 'invoice') r.duplicateInvoice = duplicates.has(r.txnId) || duplicateNumbers.has(r.number.toLowerCase());
+      extra.push(qboState(r, today, pays.get(r.txnId), requests[r.txnId]));
+    }
     return merged.concat(extra);
   }
   // "QuickBooks buyer": a register sale (not a quote) with no buyer, or the Jana Yamashiro placeholder, whose serial (uppercase letters and
@@ -1113,7 +1137,7 @@
       owedSummary: () => owedSummary(model.records),
       search: q => search(model.records, q),
       // Merge mapped QuickBooks records (qboRecords) in; model.records is a new array afterwards.
-      addQbo(mapped, now) { model.records = mergeQbo(records, mapped || [], now || today, payments); return model.records; },
+      addQbo(mapped, now) { model.records = mergeQbo(records, mapped || [], now || today, payments, marks.qboVoids); return model.records; },
     };
     return model;
   }
