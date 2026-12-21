@@ -168,11 +168,25 @@ window.MPEBatteryCart = (() => {
     if (mobile) mobile.textContent = s.label;
     if (byId('msub-' + i)) byId('msub-' + i).textContent = fmt(each * qty);
   }
+  // A deliberate split applies only while the same matching parts remain.
+  function matchingParts(lines, r) {
+    return lines.filter(({s}) => !s.virtual && !s.manual && !s.special &&
+      (s.pn === r.battery || (ap.has(r.battery) && ap.has(s.pn)) ||
+       s.pn === r.charger || s.pn === r.attachment))
+      .map(({s,qty}) => s.id + '/' + qty).join(',');
+  }
+  const assigned = new Map();
   function answer(id, yes) {
     if (_nextTransactionBusy || _embeddedEdit || _printPreparationPromise || _directPrintInFlight) return;
-    for (const {s,qty} of rows()) {
+    const lines = rows();
+    for (const {s,qty} of lines) {
       for (let n=0; n<qty; n++) if (s.id + '/' + n === id) {
-        s.choices[n] = yes ? 'yes' : 'no';
+        const group = assigned.get(id);
+        // Change can split a complete set. A placeholder never counts as a part.
+        const complete = group && group.batteries.length === group.recipe.count &&
+          group.charger && (!group.recipe.attachment || group.attachment);
+        s.choices[n] = yes ? 'yes' : complete ?
+          {separate:matchingParts(lines,group.recipe)} : 'no';
         if (!yes) delete s.override;
         updateSummary();
         return;
@@ -224,12 +238,15 @@ window.MPEBatteryCart = (() => {
       if (s.choices.length > qty) s.choices.length = qty;
       for (let n=0;n<qty;n++) {
         const id = s.id + '/' + n;
-        const unit = {id,pn:s.pn,price:cents(s.price),choice:s.choices[n] || '',previousBatteries:s.previous?.[n]};
+        if (s.choices[n]?.separate && s.choices[n].separate !== matchingParts(lines,recipe)) s.choices[n] = 'no';
+        const choice = s.choices[n]?.separate ? 'separate' : s.choices[n] || '';
+        const unit = {id,pn:s.pn,price:cents(s.price),choice,previousBatteries:s.previous?.[n]};
         units.push(unit);
         index.set(id,{row,n});
         if (recipe) candidates.push({unit,recipe,serial:sn[n] || ''});
       }
     }
+    assigned.clear();
     const wasActive = active;
     active = candidates.length > 0 || specials.length > 0;
     if (!active) {
@@ -291,7 +308,7 @@ window.MPEBatteryCart = (() => {
       split = true;
     }
     if (split) return reconcile();
-    const assigned = new Map(), previews = new Map();
+    const previews = new Map();
     function expect(pn, owner) {
       const at = placeholders.findIndex(x => x.s.pn === pn && x.s.virtual === owner);
       if (at >= 0) return placeholders.splice(at,1)[0];
@@ -362,7 +379,7 @@ window.MPEBatteryCart = (() => {
       return {id:u.id,name:r.name,serial,confirmation:group && !missing && _docType !== 'quote' ?
         (r.count === 1 ? 'Battery scanned' : 'Batteries scanned') : '',
         unitPrice:u.price/100,setPrice:previews.get(u.pn),
-        status:group ? 'set' : u.choice === 'no' || resolved.has(u.id) ? 'unit' : 'pending',
+        status:group ? 'set' : u.choice === 'no' || u.choice === 'separate' || resolved.has(u.id) ? 'unit' : 'pending',
         missing:missing ? 'Scan ' + battery + ' battery' : ''};
     });
     const last = byId('price-' + latestScannedSaleRow)?._set?.desc ||

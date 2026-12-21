@@ -82,7 +82,8 @@
       if (!r) continue;
       toolCount++;
       const setPrice = price(r.set);
-      if (u.choice === 'no' || !valid(setPrice)) continue;
+      // Tool only dismisses the prompt. Only splitting an existing set opts out.
+      if (u.choice === 'separate' || !valid(setPrice)) continue;
       tools.push({u, r, setPrice});
     }
 
@@ -141,7 +142,8 @@
     }
     const order = (a, b) => Number(interchangeable(a.r.battery)) - Number(interchangeable(b.r.battery)) ||
       family(a.r.battery).localeCompare(family(b.r.battery)) ||
-      a.r.tool.localeCompare(b.r.tool);
+      a.r.tool.localeCompare(b.r.tool) ||
+      Number(a.u.choice === 'no') - Number(b.u.choice === 'no');
     const pending = [...automatic.filter(t => complete(t.r)).sort(order), ...manual.sort(order)];
     const last = new Map();
     for (const t of pending) {
