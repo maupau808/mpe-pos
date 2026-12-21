@@ -31,11 +31,14 @@
  */
 (function (root, factory) {
   const L = root.MPELedgerData || (typeof require === 'function' ? require('./ledger-data.js') : null);
-  const api = factory(root, L);
+  const K = root.MPELedgerHostKit || (typeof require === 'function' ? require('./ledger-host.js') : null);
+  const api = factory(root, L, K);
   if (typeof module === 'object' && module && module.exports) module.exports = api;
   else { root.MPELedger = api; if (root.document) api.boot(); }
-})(typeof globalThis === 'object' ? globalThis : this, function (root, L) {
+})(typeof globalThis === 'object' ? globalThis : this, function (root, L, K) {
   'use strict';
+  const { addPayLink, documentUnchanged } = K || {};
+  const { canReusePayLink } = L;
   const TAX_RATE = 0.04712; // POS/index.html TAX_RATE
   const QUOTE_DAYS = 30;
   const ARCHIVE_DAYS = 30; // Trevor (Nov 13): an open quote dated more than 30 days ago moves to the collapsed Archived quotes group (hide only)
@@ -292,7 +295,7 @@
     if (r.kind === 'quote' && !r.convertedTo && !isVoid) a.push({ act: 'toSale', label: 'Convert to invoice', primary: true });
     if (r.kind === 'quote' && !r.convertedTo && !isVoid && cents(r.total - (r.deposit || 0)) > 0) a.push({ act: 'pay', label: r.deposit > 0 ? `Take more deposit · ${money(r.deposit)} paid` : 'Take deposit' });
     if (r.kind === 'invoice' && UNPAID.has(r.state)) a.push({ act: 'pay', label: r.paid > 0 ? `Take payment · ${money(r.balance)} left` : 'Take payment', primary: true });
-    if (r.kind === 'invoice' && UNPAID.has(r.state) && cents(r.balance) === cents(r.total) && helcim && helcim.connected && !helcim.link) a.push({ act: 'payLink', label: 'Add pay link' });
+    if (L.canRequestPayLink(r) && helcim && helcim.connected && !helcim.link) a.push({ act: 'payLink', label: 'Add pay link' });
     a.push({ act: 'reprint', label: 'Print' });
     if (canPdf) a.push({ act: 'pdf', label: 'Download' }); // the same document as Print, saved as a PDF
     if (!isVoid) a.push({ act: 'email', label: 'Email' });
@@ -425,22 +428,6 @@
     return { amount: n };
   }
 
-  // Add pay link: Helcim makes the invoice, then ONE 'paylink' mark (note = url|helcimInvoiceId) goes on the Payments tab so every
-  // computer shows the link. Resolves { ok, url } or { ok: false, message }; nothing is written on a Helcim error.
-  function canReusePayLink(r, link, settings) {
-    if (!link?.url || isQbo(r) || r.kind !== 'invoice' || !UNPAID.has(r.state) || cents(r.balance) !== cents(r.total)) return false;
-    const options = link.paymentOptions;
-    if (!settings) return !options; // legacy app and legacy mark only
-    return !!options && settings.enabled !== false && settings.ach === options.ach && settings.card === options.card;
-  }
-  async function addPayLink(h, r, paymentOptions) {
-    let out;
-    try { out = await h.helcim.payLink({ paymentOptions, txnId: r.txnId, number: r.number, total: Number(r.total), name: s(r.name).slice(0, 120), company: s(r.company).slice(0, 120) }); } // main rejects bad input (thrown): caught below
-    catch (_) { out = null; }
-    if (!out || !out.ok || !s(out.url)) return { ok: false, message: s(out && out.message) || 'Helcim did not answer. Try again.' };
-    await h.appendPaymentRows([L.buildMarkRow({ kind: 'paylink', paymentOptions, txnId: r.txnId, invoice_number: r.number, note: `${out.url}|${out.helcimInvoiceId}`, place: h.place || '' })]);
-    return { ok: true, url: out.url };
-  }
   // Ask Helcim about the open invoices that have a link, once; record what it reports. Called only on opening the Invoices list
   // (throttled: state.at, one check per HELCIM_RECHECK_MS per register) and on the Check Helcim button (force). No timer anywhere.
   // Returns { skipped } or { looks: {txnId: sentence}, added: rows written }; a number or amount that does not fit is a "look", never written.
@@ -744,16 +731,6 @@
   function nextSelection(was, sel, now) {
     const i = was.indexOf(sel), alive = id => now.includes(id);
     return i < 0 ? '' : was.slice(i + 1).find(alive) || was.slice(0, i).reverse().find(alive) || '';
-  }
-  // A11: before an email goes out, re-read the sheet and compare this document's rows with the ones the email window opened with. Throws a plain
-  // sentence when they differ or the read fails: never send unchecked. QuickBooks records have no sheet rows and are not checked.
-  async function documentUnchanged(h, r) {
-    if (isQbo(r)) return;
-    let rows;
-    try { rows = await h.readTransactions(); } catch (_) { throw new Error('Could not check that this document is still current. Try again.'); }
-    const at = (rows || []).findIndex(row => String(row[0]).toLowerCase() === 'txn' && String(row[1]) === r.txnId);
-    if (at < 0 || !L.transactionRowsMatch(rows.slice(at, L.transactionBlockEnd(rows, at, r.txnId)), r.fingerprint)) throw new Error('This document changed. Close and open Email again.');
-    return rows;
   }
   // The customer form in the panel during an edit (D14). Its state lives in st.edit.cust so a redraw never loses what was typed; the HTML is rebuilt from it.
   const CUST_LABELS = { company: 'Company', name: 'Contact', phone: 'Phone', email: 'Email', street: 'Street', city: 'City', region: 'State', zip: 'Zip' };
@@ -1086,7 +1063,7 @@
       + `<i aria-hidden="true"></i>Review QR</button><span>${esc(old ? oldText : 'on receipts and invoices, every register')}</span></div>`;
   }
   const timelineHtml = hist => `<div class="tl"><h3>Timeline</h3><ol>${hist.map(e => `<li>${esc(e.t)}<span>${esc([fmtD(e.d), e.at].filter(Boolean).join(' · '))}</span>${e.before != null ? `<a class="rec" href="#" data-before="${e.before}">See it before this edit</a>` : ''}</li>`).join('')}</ol></div>`;
-  // History's pay link option for the email window (History only): invoices with a link, or that can get one. startMessage reuses the
+  // History's pay link option for the email window: invoices with a link, or that can get one. startMessage reuses the
   // host's own email builder: messages.token is the starting message prepared with PAY_TOKEN as the link, so a new url is swapped in.
   const PAY_TOKEN = 'MPE-PAY-LINK-TOKEN';
   function emailPayLink(r, url, canAdd, messages, add) {
@@ -1949,14 +1926,7 @@
           included = on;
           return { message: next.message, pages: next.pages };
         };
-        async function verifyBalance() {
-          const h = host();
-          const [txnRows, paymentRows] = await Promise.all([documentUnchanged(h, r), h.readPayments()]);
-          const model = await L.create({ txnRows, paymentRows, yKnown: yKnownOf(h) });
-          const live = model.records.find(x => x.txnId === r.txnId);
-          if (!live || !UNPAID.has(live.state) || cents(live.balance) !== cents(r.total) || cents(live.total) !== cents(r.total))
-            throw new Error('Invoice balance changed. Close and open Email again.');
-        }
+        const verifyBalance = () => K.verifyPayLinkInvoice(host(), r, current, settings);
         const add = async paymentOptions => {
           await verifyBalance();
           const out = await addPayLink(host(), r, paymentOptions);

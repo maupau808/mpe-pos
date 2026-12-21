@@ -382,7 +382,9 @@
     // Keep the url|id contract for older registers. Method flags belong only to this mark.
     const id = m.id ? s(m.id) : 'mark_' + Date.parse(at).toString(36) + Math.random().toString(36).slice(2, 8);
     const flags = m.kind === 'paylink' && m.paymentOptions ? '_methods_' + ['ach', 'card', 'feeSaver'].map(k => m.paymentOptions[k] ? 1 : 0).join('') : '';
-    return [id + flags, s(m.invoice_number), s(m.txnId),
+    // The sale tab can be saved again without a History edit mark. Remember the amount on new links.
+    const amount = m.kind === 'paylink' && m.linkTotal > 0 ? '_cents_' + cents(m.linkTotal) : '';
+    return [id + amount + flags, s(m.invoice_number), s(m.txnId),
       honoluluToday(at), '0.00', m.kind, m.kind === 'note' ? orderNoteText(m.note) : s(m.note), s(m.place), at, m.kind === 'due' || m.kind === 'date' || m.kind === 'note' || m.kind === 'qbo_void' ? m.kind : '', ''];
   }
   const BEFORE = 'before:';
@@ -429,7 +431,9 @@
       const key = o.txnId || o.invoice_number, bucket = out[MARKS[o.method]];
       if (o.method === 'paylink') { // newest recorded_at wins; the timeline lists each one
         const i = o.note.lastIndexOf('|'), prev = out.paylinks[key], flags = /_methods_([01]{3})$/.exec(o.payment_id);
+        const amount = /_cents_(\d+)(?:_methods_[01]{3})?$/.exec(o.payment_id);
         if (key && i > 0 && !(prev && prev.recorded_at > o.recorded_at)) out.paylinks[key] = { url: o.note.slice(0, i), helcimInvoiceId: o.note.slice(i + 1), recorded_at: o.recorded_at,
+          ...(amount ? { totalCents: Number(amount[1]) } : {}),
           ...(flags ? { paymentOptions: { ach: flags[1][0] === '1', card: flags[1][1] === '1', feeSaver: flags[1][2] === '1' } } : {}) };
         if (key) (out.log[key] = out.log[key] || []).push({ kind: o.method, date: o.date, at: o.recorded_at, place: o.place, note: o.note });
         continue;
@@ -1211,12 +1215,21 @@
     const d = now - was;
     return { kind: 'difference', cents: d, text: 'Difference ' + (d > 0 ? '+' : d < 0 ? '-' : '') + usd(d) };
   }
+  const canRequestPayLink = r => r.source !== 'qbo' && r.kind === 'invoice' && FILTERS.unpaid[0](r)
+    && cents(r.total) > 0 && cents(r.balance) === cents(r.total);
+  function canReusePayLink(r, link, settings) {
+    if (!link?.url || !canRequestPayLink(r)) return false;
+    const options = link.paymentOptions;
+    if (!settings) return !options; // legacy app and legacy mark only
+    return !!options && settings.enabled !== false && settings.ach === options.ach && settings.card === options.card;
+  }
   // R5 / A5: a pay link is stale when an edit after it changed the total. The total when the link was made is the before-rows TXN
   // total (column M) of the FIRST edit after the link; it is compared with the current total. An edit after the link with no readable
   // copy (or a date-only legacy edit dated after the link's day) counts as stale: the total cannot be proved.
   function payLinkStale(r, marks) {
     const m = marks || {}, link = (m.paylinks || {})[r.txnId] || (m.paylinks || {})[r.number];
     if (!link) return false;
+    if (link.totalCents != null && link.totalCents !== cents(r.total)) return true;
     const linkAt = Date.parse(link.recorded_at);
     if (!Number.isFinite(linkAt)) return false;
     const log = (m.editLog || {})[r.txnId] || [];
@@ -1226,6 +1239,6 @@
     const txn = (after[0].rows || []).find(row => s(row && row[0]).toUpperCase() === 'TXN');
     return !txn || cents(money(txn[12])) !== cents(r.total);
   }
-  return { includedLine, documentProduct, CREDIT_LABELS, creditKey, resolveCredit, creditBalances, creditCap, undoCredit, autoCreditRow, creditUseRow, pendingCreditMoves, refundDue, editMoney, payLinkStale, missingInfo, emailedChangedSince, isPlaceholderBuyer, transactionRowsFingerprint, transactionRowsMatch, transactionBlockEnd, transactionRowsForOrder, noteKindOf, freeNotes, DATE_MIN, dateOk, NET_DAYS, SOON_DAYS, METHODS, PAYMENT_COLUMNS, parseTransactions, parsePayments, parseMarks, cancelledIds, buildMarkRow, orderNoteText, buildPaymentRow, helcimPaymentRows,
+  return { canRequestPayLink, canReusePayLink, includedLine, documentProduct, CREDIT_LABELS, creditKey, resolveCredit, creditBalances, creditCap, undoCredit, autoCreditRow, creditUseRow, pendingCreditMoves, refundDue, editMoney, payLinkStale, missingInfo, emailedChangedSince, isPlaceholderBuyer, transactionRowsFingerprint, transactionRowsMatch, transactionBlockEnd, transactionRowsForOrder, noteKindOf, freeNotes, DATE_MIN, dateOk, NET_DAYS, SOON_DAYS, METHODS, PAYMENT_COLUMNS, parseTransactions, parsePayments, parseMarks, cancelledIds, buildMarkRow, orderNoteText, buildPaymentRow, helcimPaymentRows,
     buildVoidRow, beforeNote, undoRows, splitOrderDiscount, honoluluToday, factsFromRequest, documentPages, storeCreditNote, qboRecords, mergeQbo, qboEnteredThrough, qboWeek, qboMissing, COUNT_FROM, CUSTOMER_COLUMNS, MEMO_NONE, customerKey, customerPeople, namedPeople, personGone, PERSON_GONE, buildCustomerRow, parseCustomerRows, buildCustomers, livePayments, derive, filter, owedSummary, search, create };
 });

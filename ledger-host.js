@@ -513,6 +513,7 @@
         return sheet.concat(shown);
       },
       readPayments: () => payments(),
+      pendingPayments: store.pending,
       // Store credit needs Payments column K; false on an app that refuses A:K (older than 0.3.67). Known after the first read.
       creditReady: () => store.wide(),
       async readMarks() { return L.parseMarks(await payments()); },
@@ -616,5 +617,44 @@
     return host;
   }
 
-  return { QBO_FILE_ID, SALE_KINDS, PENDING_KEY, MISSING_TEXT, CUST_PENDING_KEY, createPaymentsStore, createRowStore, CUST_TAB, setupPaymentsTab, toHistory, saleRequest, webEmbedSession, EMBED_READY_MS, environment, createHost, documentTools };
+  // A11: before an email goes out, re-read the sheet and compare this document's rows with the ones the email window opened with. Throws a plain
+  // sentence when they differ or the read fails: never send unchecked. QuickBooks records have no sheet rows and are not checked.
+  async function documentUnchanged(h, r) {
+    if (r.source === 'qbo') return;
+    let rows;
+    try { rows = await h.readTransactions(); } catch (_) { throw new Error('Could not check that this document is still current. Try again.'); }
+    const at = (rows || []).findIndex(row => String(row[0]).toLowerCase() === 'txn' && String(row[1]) === r.txnId);
+    if (at < 0 || !L.transactionRowsMatch(rows.slice(at, L.transactionBlockEnd(rows, at, r.txnId)), r.fingerprint)) throw new Error('This document changed. Close and open Email again.');
+    return rows;
+  }
+  // Both invoice email windows check the saved document and its full unpaid balance at Add and again at Send.
+  async function verifyPayLinkInvoice(h, r, url, settings) {
+    const [txnRows, paymentRows] = await Promise.all([documentUnchanged(h, r), h.readPayments()]);
+    // readAll also includes local rows still waiting to sync. Never share an unverified link.
+    if (h.pendingPayments?.().some(row => row[2] === r.txnId && row[5] === 'paylink'))
+      throw new Error('The payment link is waiting to sync. Try again in a moment.');
+    const model = await L.create({ txnRows, paymentRows, yKnown: h.yKnown?.() !== false });
+    const live = model.records.find(x => x.txnId === r.txnId);
+    if (!live || !L.canRequestPayLink(live) || live.number !== r.number || m2(live.total) !== m2(r.total))
+      throw new Error('Invoice balance changed. Close and open Email again.');
+    if (model.records.some(x => x.txnId !== r.txnId && x.kind === 'invoice' && x.number === r.number))
+      throw new Error('More than one invoice has this number. Check History before adding a link.');
+    const marks = L.parseMarks(paymentRows);
+    const mark = marks.paylinks[live.txnId] || marks.paylinks[live.number];
+    const link = L.canReusePayLink(live, mark, settings) && !L.payLinkStale(live, marks) ? mark : null;
+    if (url && link?.url !== url) throw new Error('Payment link changed. Close and open Email again.');
+    return { live, link };
+  }
+
+  // A request is a zero-dollar mark. Both screens wait for the same checked write before offering the link.
+  async function addPayLink(h, r, paymentOptions) {
+    let out;
+    try { out = await h.helcim.payLink({ paymentOptions, txnId: r.txnId, number: r.number, total: Number(r.total), name: s(r.name).slice(0, 120), company: s(r.company).slice(0, 120) }); } // main rejects bad input (thrown): caught below
+    catch (_) { out = null; }
+    if (!out || !out.ok || !s(out.url)) return { ok: false, message: s(out && out.message) || 'Helcim did not answer. Try again.' };
+    await h.appendPaymentRows([L.buildMarkRow({ kind: 'paylink', linkTotal: r.total, paymentOptions, txnId: r.txnId, invoice_number: r.number, note: `${out.url}|${out.helcimInvoiceId}`, place: h.place || '' })]);
+    return { ok: true, url: out.url };
+  }
+
+  return { documentUnchanged, verifyPayLinkInvoice, addPayLink, QBO_FILE_ID, SALE_KINDS, PENDING_KEY, MISSING_TEXT, CUST_PENDING_KEY, createPaymentsStore, createRowStore, CUST_TAB, setupPaymentsTab, toHistory, saleRequest, webEmbedSession, EMBED_READY_MS, environment, createHost, documentTools };
 });

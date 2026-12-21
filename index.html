@@ -1385,16 +1385,16 @@ function mpeLoadLib(kind) {
   <script src="ledger-numbering.js"></script>
   <script src="ledger-tab.js"></script>
   <script src="email-draft.js"></script>
-  <script src="email-window.js"></script>
-  <script src="ledger-data.js?v=2026.12.21.1"></script>
-  <script src="ledger-host.js?v=2026.12.21.1"></script>
+  <script src="email-window.js?v=2026.12.21.2"></script>
+  <script src="ledger-data.js?v=2026.12.21.2"></script>
+  <script src="ledger-host.js?v=2026.12.21.2"></script>
   <script src="document-renderer.js"></script>
   <script src="shop-settings.js"></script>
   <script src="print-relay.js"></script>
-  <script src="battery-sets.js?v=2026.12.21.1"></script>
-  <script src="set-picker.js?v=2026.12.21.1"></script>
-  <script src="set-recovery.js?v=2026.12.21.1"></script>
-  <script src="battery-cart.js?v=2026.12.21.1"></script>
+  <script src="battery-sets.js?v=2026.12.21.2"></script>
+  <script src="set-picker.js?v=2026.12.21.2"></script>
+  <script src="set-recovery.js?v=2026.12.21.2"></script>
+  <script src="battery-cart.js?v=2026.12.21.2"></script>
 <script>
 // ─── CUSTOMER LIST (generated from QBO export by Playground/Archive/scripts_archive/build_customers.py) ─
 // Do not hand-edit between the markers; re-run the script to refresh.
@@ -1404,7 +1404,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.21.1';
+const POS_RELEASE = '2026.12.21.2';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -10522,6 +10522,85 @@ async function exportPdf() {
   }
 }
 
+// The register has no saved id until the first Save, Print or Add pay link. Opening Email stays read-only.
+async function saleEmailPayLink(order, request, opened, plainPage) {
+  const helcim = window.mpeDesktop?.helcim, kit = window.MPELedgerHostKit, L = window.MPELedgerData;
+  if (!helcim?.payLink || !kit?.verifyPayLinkInvoice || !plainPage || request?.type !== 'invoice'
+      || order.deposit || request.payments?.length || !(Number(request.totals.total) > 0)) return;
+  const info = await helcim.ready().catch(() => null), settings = info?.settings;
+  if (!info?.connected || !settings || settings.enabled === false) return;
+  const { number } = request;
+  const hostedOptions = { ach: settings.ach, card: settings.card, feeSaver: settings.feeSaver };
+  const host = {
+    helcim, place: registerDigit(), readTransactions: () => sheetsGet(TXN_SHEET),
+    readPayments: () => regCreditStore().readAll(), pendingPayments: () => regCreditStore().pending(),
+    appendPaymentRows: rows => regCreditStore().appendRows(rows),
+  };
+  let url = '', invoice, page = plainPage, included = false;
+  const saleId = () => _reprintSource?.txnId || _currentTxnId;
+  function unchanged() {
+    if (activeDocNumber() !== number || (invoice && saleId() !== invoice.txnId)
+        || regDepositCents() || saleBlankPrice() || window.MPEBatteryCart?.blocked()
+        || historyContentFingerprint(captureOrder()) !== opened)
+      throw new Error('The sale changed. Close and open Email again.');
+  }
+  async function verifiedInvoice() {
+    unchanged();
+    const ready = await helcim.ready();
+    if (!ready?.connected || ready.settings?.ach !== settings.ach || ready.settings?.card !== settings.card)
+      throw new Error('Helcim settings changed. Close and open Email again.');
+    const checked = await kit.verifyPayLinkInvoice(host, invoice, url, settings);
+    unchanged();
+    return checked;
+  }
+  async function setIncluded(on, paymentOptions) {
+    const updated = on ? { ...request, pay_link: true, pay_options: paymentOptions } : request;
+    const next = on ? (await documentPagesFor(updated))?.[0] : plainPage;
+    if (!next) throw new Error('Could not rebuild the invoice. Reopen Email and try again.');
+    const message = buildEmailBody({ ...order, request: updated, payLink: on ? url : '' }, DOC_TITLES.invoice, number).text;
+    page = next;
+    included = on;
+    return { message, pages: [page] };
+  }
+  async function add(paymentOptions) {
+    unchanged();
+    if (!saleId()) {
+      await prepareAndSaveForPrint('save_snapshot', { prepareOutput: false });
+      unchanged();
+    }
+    const txnId = saleId();
+    if (!txnId || _historyContentBaseline !== opened) throw new Error('Save the invoice changes first, then reopen Email.');
+    if (_currentTxnId === txnId) await _lastPushOutcome;
+    unchanged();
+    const saved = getHistory().find(entry => entry.txnId === txnId);
+    if (saved?.historySyncPending || saved?.needsLook)
+      throw new Error('The invoice has not synced yet. Close Email, press Save and try again.');
+    const snapshot = { ...order, txnId, date: docDateOrNull(), docType: 'invoice', docNumber: number,
+      fromQuote: _quoteSource || _reprintSource?.fromQuote || saved?.fromQuote };
+    invoice = { txnId, number, total: Number(request.totals.total),
+      fingerprint: L.transactionRowsFingerprint(L.transactionRowsForOrder(snapshot)) };
+    const { live, link } = await verifiedInvoice();
+    // A second email for this sale reuses its existing link and the methods locked to that link.
+    // Older marks do not record the amount. Have Helcim check the existing invoice by number in that case.
+    const reusable = link?.totalCents != null ? link : null;
+    const options = link?.paymentOptions || paymentOptions;
+    const result = reusable || await kit.addPayLink(host, live, options);
+    if (!result.url) return { error: result.message };
+    unchanged();
+    url = result.url;
+    return { url, options, ...await setIncluded(true, options) };
+  }
+  return {
+    canAdd: true, options: hostedOptions, hostedOptions, autoInclude: !!settings.autoInclude, add, setIncluded,
+    get page() { return page; },
+    get savedId() { return url && invoice.txnId; },
+    async beforeSend() {
+      if (included) await verifiedInvoice();
+      else unchanged();
+    },
+  };
+}
+
 // Email: the shared email window (email-window.js, the same one History uses). It sends only when a person presses
 // Send (Trevor, 2026-11-04; Claude never sends), from the Google account this register is signed in with.
 async function emailDoc() {
@@ -10532,6 +10611,7 @@ async function emailDoc() {
   if (blank) { flashScanCommand(`${blank}. Enter a price or remove the line before emailing.`, 'err'); return; }
   const order = captureOrder();
   if (!order || !order.items.length) { alert('Add at least one item before emailing.'); return; }
+  const opened = historyContentFingerprint(order);
   const setBtn = (txt, dis) => { if (btn) { btn.textContent = txt; btn.disabled = !!dis; } };
   try { await mpeLoadLib('pdf'); } catch (_e) {}
   if (typeof html2pdf === 'undefined' || !window.MPEEmailWindow) {
@@ -10555,12 +10635,12 @@ async function emailDoc() {
     const docRequest = ledgerDocumentRequest();   // the PDF's own request: the starting message's mini invoice reads it too
     const templatePage = (await documentPagesFor(docRequest))?.[0] || null;   // History's layout; null: the page layout
     const docHtml = templatePage || buildEmailDocHTML(order, title, number, _pdfDateStr(now));
-    const opened = historyContentFingerprint(order);
+    const payLink = await saleEmailPayLink(order, docRequest, opened, templatePage);
     const desktop = desktopGoogleAvailable();
     const canSend = !desktop || typeof window.mpeDesktop.google.sendGmail === 'function';
     setBtn('✉', false);
     const out = await window.MPEEmailWindow.open({
-      key: 'reg:' + number, heading: `Email ${title.toLowerCase()} ${number}`, from: identity.email, accountEmail: identity.accountEmail || identity.email, signature: identity.signature || '', aliases: identity.aliases,
+      payLink, key: 'reg:' + number, heading: `Email ${title.toLowerCase()} ${number}`, from: identity.email, accountEmail: identity.accountEmail || identity.email, signature: identity.signature || '', aliases: identity.aliases,
       to: (order.customer && order.customer.email) || '', subject: `${title} ${number} - Maui Power Equipment`,
       people: (_custPeople || []).flatMap(p => String(p.email || '').split(/[,;\s]+/).filter(e => e.includes('@')).map(email => ({ name: p.name, email }))),
       message: buildEmailBody({ ...order, request: docRequest }, title, number, '', '').text, pages: [docHtml], attachment: number + '.pdf',
@@ -10569,11 +10649,12 @@ async function emailDoc() {
         // A scan while the window is open can change the sale: then the PDF would not match what gets saved.
         if (historyContentFingerprint(captureOrder()) !== opened) throw new Error('The sale changed while this window was open. Close it and press Email again.');
         let pdfB64;
-        if (templatePage) pdfB64 = await _blobToB64(await docTools().pdfBlob(templatePage));
+        if (templatePage) pdfB64 = await _blobToB64(await docTools().pdfBlob(payLink?.page || templatePage));
         else {
           holder.innerHTML = docHtml;
           try { pdfB64 = await _blobToB64(await _renderPdf(holder.firstElementChild, number + '.pdf', 'blob')); } finally { holder.innerHTML = ''; }
         }
+        await payLink?.beforeSend();
         const raw = _b64UrlUtf8(_buildEmailMime(f.to, f.subject, f.text, number + '.pdf', pdfB64, f.html, f.from || identity.email, f.cc, f.bcc));
         if (desktop) {
           try { await window.mpeDesktop.google.sendGmail(raw); return; }
@@ -10598,8 +10679,13 @@ async function emailDoc() {
       },
     });
     if (!out || !out.sent) return;
-    saveToHistory();            // record the transaction (local + Drive), same as printing
-    queueOutputMark('email_sent', out.to);
+    if (payLink?.savedId) {
+      // Already saved at Add. Mark that exact invoice, even if a scan came in during delivery.
+      queueLedgerMark('email_sent', payLink.savedId, number, out.to.slice(0, 300));
+    } else {
+      saveToHistory();
+      queueOutputMark('email_sent', out.to);
+    }
     updatePriceChangesBadge();
     flashScanCommand(`Sent to ${out.to}.`, 'ok');
     setBtn('✓', false);

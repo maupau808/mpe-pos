@@ -3,7 +3,7 @@
  * document below it. Send runs opts.send(fields) only when a person presses it (Trevor, 2026-11-04; Claude never sends).
  * Save draft keeps the version in progress on this computer (localStorage), not in Gmail; Send clears it.
  *   opts: { key, heading, from, accountEmail, to, subject, message, signature, pages: [html], attachment, send: async fields => void }
- *   payLink (History only, optional): { url, canAdd, add: async () => ({ url } | { error }), startMessage: url => message }. url set: shows the
+ *   payLink (optional): { url, canAdd, add: async () => ({ url } | { error }), startMessage: url => message }. url set: shows the
  *     link + Copy. No url and canAdd: an "Add pay link" button above the attachment line; add() creates the link, then the message gets it
  *     (untouched message = startMessage(url); edited = the pay lines appended, worded by startMessage so email-draft.js stays the one source).
  *   With payLink.options, add(options) creates the link and setIncluded(on, options) rebuilds the draft and attachment.
@@ -188,15 +188,15 @@
       pages.forEach(f => { const z = Math.min(1, w / 816), h = parseFloat(f.style.height) || 1056; f.style.transform = `scale(${z})`; f.parentNode.style.height = Math.ceil(h * z) + 'px'; f.parentNode.style.width = Math.ceil(816 * z) + 'px'; });
     }
     preview();
-    // Pay link row (History only): the link + Copy, or the Add pay link button. The register passes no payLink, so none of this runs.
+    // Both screens use the same payment controls. Older History hosts offer just the plain link row.
     const pl = opts.payLink, payEl = $('[data-pay]');
     function payRow(url) {
       payEl.innerHTML = url ? `<span>Pay link</span><span class="u" title="${esc(url)}">${esc(url)}</span><button type="button" class="btn" data-a="copylink">Copy</button>`
         : '<span class="u">Lets the customer pay online. Adds the link and the card fee note to the message.</span><button type="button" class="btn addlink" data-a="addlink">Add pay link</button>';
     }
-    // History supplies the confirmed hosted methods. Never offer a link with a different checkout.
+    // The app supplies the confirmed hosted methods. Never offer a link with a different checkout.
     const methods = pl?.options && { ...pl.options };
-    let activeUrl = pl?.url || '', included = !!activeUrl || !!pl?.autoInclude;
+    let activeUrl = pl?.url || '', included = !!activeUrl || (saved?.paymentIncluded ?? !!pl?.autoInclude);
     // Never carry an old invoice link across an edit, a disabled integration or a new payment request.
     const savedUrl = saved?.paymentUrl;
     const canChoose = () => methods.ach && methods.card;
@@ -266,7 +266,7 @@
       try { out = await pl.add(methods); } catch (x) { out = { error: (x && x.message) || 'That did not go through.' }; }
       busy = false;
       if (methods) {
-        if (out?.url) { activeUrl = out.url; updatePayment(out, true); }
+        if (out?.url) { activeUrl = out.url; if (out.options) Object.assign(methods, out.options); updatePayment(out, true); }
         else err(out?.error || 'Could not add the pay link.');
         paymentControls();
         return;
