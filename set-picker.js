@@ -9,12 +9,17 @@
   function confirmation(item) {
     if (item.confirmation) return item.confirmation;
     if (item.status !== 'set' || _docType === 'quote') return answer(item);
-    return /batteries/i.test(item.contents) ? 'Set · Batteries scanned' : 'Set · Battery scanned';
+    return 'Set';
   }
 
-  // Keep the checkout rail full height, independent of both the question and the scrolling lines.
+  // Keep the scanner's focused input live. A native modal would make the
+  // register inert, including the editor receiving the next barcode.
   function place() {
     if (!panel || panel.hidden) return;
+    if (panel.classList.contains('sp-asking')) {
+      if (panel.parentElement !== document.body) document.body.append(panel);
+      return;
+    }
     const before = document.body.classList.contains('counter-view')
       ? document.querySelector('#counterView .cv-work')
       : document.body.classList.contains('scanner-mode-active')
@@ -42,28 +47,14 @@
     body.dark:is(.counter-view,.scanner-mode-active) #setPicker {
       --ink:#eff3ed;--muted:#b9c9be;--action:#a2dbb2;--edge:#639073;--hover:#2c4433;
       --paper:#1d241f;--ground:#252f27;--line:#48544a;--warning:#ffce8f}
-    body.dark:not(.scanner-mode-active) .wrap #setPicker svg {filter:invert(1)}
     .wrap>#setPicker,.scanner-mode-list>#setPicker {position:sticky;top:0;z-index:2}
     #setPicker .sp-info {text-align:right}
-    #setPicker .sp-result[hidden]+.sp-info {text-align:left}
     #setPicker .sp-line {display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
-    #setPicker .sp-title {font-size:18px;overflow-wrap:anywhere}
-    #setPicker .sp-position {margin-left:auto;color:var(--muted);white-space:nowrap;font-weight:600}
-    #setPicker .sp-choices {display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));margin:8px 0}
     #setPicker :is(button,select) {font:inherit;font-weight:600;cursor:pointer;color:var(--action);
       background:var(--paper);border:1px solid var(--edge);border-radius:7px;min-height:30px;padding:3px 10px}
-    #setPicker .sp-choices button {display:flex;align-items:center;gap:12px;text-align:left;padding:4px 12px 4px 4px;
-      color:var(--ink);min-width:0;overflow-wrap:anywhere}
-    /* Keep the two scan targets at the outside edges, even when stacked. */
-    #setPicker .sp-choices [data-set=no] {flex-direction:row-reverse;padding:4px 4px 4px 12px;text-align:right}
-    #setPicker [data-set=no] .sp-choice {justify-content:flex-end}
     #setPicker :is(button,select):hover {background:var(--hover);border-color:var(--action)}
     #setPicker button:active {background:var(--ground)}
     #setPicker :is(button,select):focus-visible {outline:2px solid var(--ink);outline-offset:2px}
-    #setPicker svg {display:block;width:99px;height:99px;flex:none;shape-rendering:crispEdges;border-radius:4px}
-    #setPicker .sp-choice {display:flex;gap:2px 12px;flex-wrap:wrap;align-items:baseline;font-size:20px}
-    #setPicker .sp-choice b {color:var(--action)}
-    #setPicker .sp-contents {display:block;margin-top:4px;font-weight:500;color:var(--muted)}
     #setPicker .sp-info {flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted)}
     #setPicker .sp-info strong {color:var(--ink)}
     #setPicker .sp-review {display:flex;gap:8px;align-items:center;max-width:100%;min-width:0}
@@ -71,15 +62,49 @@
     #setPicker .sp-result {font-size:15px;overflow-wrap:anywhere}
     #setPicker .sp-result strong {color:var(--action)}
     #setPicker .sp-result.needs strong {color:var(--warning)}
-    @container (max-width:670px) {
-      #setPicker .sp-choices {gap:8px}
-      #setPicker .sp-choices button {gap:8px;padding-right:8px}
-      #setPicker .sp-choice {font-size:17px}
-      #setPicker .sp-title {font-size:16px}
+    @container (max-width:490px) { #setPicker .sp-result {flex-basis:100%} }
+
+    /* The two targets stay still while more products join the sale. */
+    #setPicker.sp-asking {
+      position:fixed;inset:0;z-index:950;display:grid;place-items:center;overflow:auto;
+      padding:16px;border:0;background:rgba(9,23,17,.68);backdrop-filter:blur(7px);
+      overscroll-behavior:contain;color:white}
+    body.counter-view:has(.cv-tabbar:not([hidden])) #setPicker.sp-asking {top:36px}
+    body.counter-view:has(.cv-ledger-frame:not([hidden])) #setPicker.sp-asking {display:none}
+    body:not(.counter-view,.scanner-mode-active) #setPicker.sp-asking {zoom:.8}
+    #setPicker.sp-asking > .sp-line {display:none}
+    #setPicker .sp-question {width:min(100%,1100px);text-align:center;padding-block:52px;position:relative}
+    #setPicker .sp-title {display:block;color:#fff;font-size:clamp(25px,4cqi,48px);line-height:1.15;
+      font-weight:700;letter-spacing:-.025em;text-wrap:balance;overflow-wrap:anywhere}
+    #setPicker .sp-position {position:absolute;inset:10px 0 auto;color:#fff;font-size:18px;font-weight:600}
+    #setPicker .sp-choices {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+      gap:clamp(16px,3cqi,48px);margin-top:clamp(20px,3cqi,36px)}
+    #setPicker .sp-choices button {display:flex;align-items:center;min-width:0;padding:clamp(8px,1.4cqi,20px);
+      gap:10px;background:var(--paper);color:var(--ink);border:3px solid transparent;border-radius:16px;
+      box-shadow:0 8px 24px #0002}
+    #setPicker .sp-choices [data-set=no] {flex-direction:row-reverse}
+    #setPicker .sp-choices button:is(:hover,:focus-visible) {background:var(--hover);border-color:var(--edge)}
+    #setPicker .sp-choices button:focus-visible {outline:3px solid white;outline-offset:5px}
+    #setPicker .sp-choices button:active {background:var(--ground)}
+    #setPicker svg {display:block;flex:none;width:165px;height:165px;shape-rendering:crispEdges;border-radius:6px}
+    #setPicker .sp-choice {display:grid;flex:1;gap:4px;text-align:center;line-height:1.1;font-size:clamp(28px,3.8cqi,46px)}
+    #setPicker .sp-choice b {font-weight:700}
+    #setPicker .sp-choice strong {color:var(--action);font-size:.8em;font-weight:600}
+    #setPicker .sp-actions {display:flex;align-items:center;justify-content:center;gap:12px}
+    #setPicker.sp-asking .sp-actions {position:absolute;inset:auto 0 0}
+    #setPicker.sp-asking .sp-actions :is(select,button) {background:transparent;color:#fff;border-color:#ffffff80}
+    #setPicker.sp-asking .sp-actions option {color:#202c24;background:white}
+    @container (max-width:970px) {
+      #setPicker svg {width:132px;height:132px}
     }
-    @container (max-width:490px) {
-      #setPicker .sp-choices {grid-template-columns:minmax(0,1fr)}
-      #setPicker .sp-result {flex-basis:100%}
+    @container (max-width:740px) {
+      #setPicker svg {width:99px;height:99px}
+      #setPicker .sp-choice {font-size:clamp(21px,4cqi,28px)}
+    }
+    @container (max-width:530px) {
+      #setPicker .sp-choices {grid-template-columns:minmax(0,1fr);gap:12px}
+      #setPicker .sp-choice {font-size:26px}
+      #setPicker .sp-position {font-size:16px}
     }
     @media print {#setPicker {display:none!important}}
     `;
@@ -90,30 +115,45 @@
     panel.setAttribute('aria-label', 'Battery sets');
     panel.innerHTML = `
       <div class="sp-question">
-        <div class="sp-line">
-          <strong class="sp-title" role="status"></strong><span class="sp-position"></span>
-          <button type="button" class="sp-cancel">Cancel</button>
-        </div>
+        <span class="sp-position"></span>
+        <strong id="setQuestion" class="sp-title" role="status"></strong>
         <div class="sp-choices">
           <button type="button" data-set="yes"><svg aria-hidden="true"></svg>
-            <span><span class="sp-choice"><b>Yes, set</b><strong></strong></span><span class="sp-contents"></span></span>
+            <span class="sp-choice"><b>Set</b><strong></strong></span>
           </button>
           <button type="button" data-set="no"><svg aria-hidden="true"></svg>
-            <span class="sp-choice"><b>No, tool only</b><strong></strong></span>
+            <span class="sp-choice"><b>Tool only</b><strong></strong></span>
           </button>
         </div>
       </div>
       <div class="sp-line">
         <div class="sp-result" role="status"><strong></strong><span></span></div>
         <span class="sp-info"><strong></strong><span></span></span>
-        <span class="sp-review"></span>
+        <div class="sp-actions"><span class="sp-review"></span>
+          <button type="button" class="sp-cancel" hidden>Cancel</button>
+        </div>
       </div>`;
     find('.sp-cancel').onclick = () => { changing = null; render(sale); };
     // The Classic scanner's whole-screen click-to-exit action must leave these buttons alone.
     panel.addEventListener('pointerdown', event => event.stopPropagation());
-    panel.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && changing) find('.sp-cancel').click();
-    });
+    // The scanner handles its own suffix first on window. A cashier pressing
+    // Tab should move between visible choices, never edit a blurred line.
+    document.addEventListener('keydown', event => {
+      if (!current || (event.key !== 'Tab' && event.key !== 'Escape') ||
+          event.ctrlKey || event.metaKey || event.altKey || !panel.getClientRects().length) return;
+      if (event.key === 'Escape') {
+        if (!changing) return;
+        find('.sp-cancel').click();
+      } else {
+        const controls = [...panel.querySelectorAll('button,select')].filter(el => el.getClientRects().length);
+        if (!controls.length) return;
+        const i = controls.indexOf(document.activeElement);
+        const next = i < 0 ? (event.shiftKey ? controls.length - 1 : 0) : (i + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
+        controls[next].focus();
+      }
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
     new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   }
 
@@ -128,7 +168,8 @@
     if (resolved.length === 1) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.textContent = current ? 'Change ' + label(resolved[0]) : 'Change';
+      button.textContent = 'Change';
+      button.title = 'Change ' + label(resolved[0]);
       button.onclick = () => change(resolved[0].id);
       controls.append(button);
     } else {
@@ -152,13 +193,12 @@
   function question(item, items) {
     const newQuestion = !token || current?.id !== item.id || current.status !== item.status;
     current = item;
-    const batteries = /batteries/i.test(item.contents) ? 'batteries' : 'battery';
-    find('.sp-title').textContent = label(item) + ' — ' + (item.question || 'Include the ' + batteries + ' and charger?');
-    find('.sp-position').textContent = 'Set ' + (items.indexOf(item) + 1) + ' of ' + items.length;
-    find('.sp-cancel').hidden = !changing;
-    find('.sp-contents').textContent = Array.isArray(item.contents) ? item.contents.join(' + ') : item.contents;
-    find('[data-set=yes] strong').textContent = fmt(item.setPrice);
-    find('[data-set=no] strong').textContent = fmt(item.unitPrice);
+    find('.sp-title').textContent = item.name + ' — Set or tool only?';
+    const duplicate = items.some(other => other.id !== item.id && other.name === item.name);
+    const position = items.length > 1 ? (items.indexOf(item) + 1) + ' of ' + items.length : '';
+    find('.sp-position').textContent = position + (duplicate && item.serial ? ' · SN …' + String(item.serial).slice(-5) : '');
+    find('[data-set=yes] strong').textContent = '$' + fmt(item.setPrice);
+    find('[data-set=no] strong').textContent = '$' + fmt(item.unitPrice);
     if (!newQuestion) return;
 
     // Version 2-M, 26 ASCII bytes. A fresh pair on every advance, Change, restore or tab switch.
@@ -187,10 +227,18 @@
     }
     if (!panel) mount();
     panel.hidden = false;
-    place();
     const resolved = items.filter(item => item.status !== 'pending');
     if (!resolved.some(item => item.id === changing)) changing = null;
     const item = items.find(item => item.id === changing) || items.find(item => item.status === 'pending');
+    panel.classList.toggle('sp-asking', !!item);
+    panel.setAttribute('role', item ? 'dialog' : 'region');
+    if (item) panel.setAttribute('aria-labelledby','setQuestion');
+    else panel.removeAttribute('aria-labelledby');
+    const actions = find('.sp-actions');
+    const host = item ? find('.sp-question') : find('.sp-line');
+    if (actions.parentElement !== host) host.append(actions);
+    find('.sp-cancel').hidden = !changing;
+    place();
     find('.sp-question').hidden = !item;
     find('.sp-result').hidden = !!item;
     if (item) {
@@ -231,7 +279,7 @@
     if (!sale?.items.length) return;
     changing = null;
     render(sale);
-    panel.scrollIntoView({ block: 'nearest' });
+    if (current) panel.scrollTop = 0;
   }
 
   window.MPESetPicker = { render, scan, showPending };

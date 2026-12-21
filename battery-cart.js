@@ -361,9 +361,6 @@ window.MPEBatteryCart = (() => {
       }
       return {id:u.id,name:r.name,serial,confirmation:group && !missing && _docType !== 'quote' ?
         (r.count === 1 ? 'Battery scanned' : 'Batteries scanned') : '',
-        question:r.attachment ? 'Include the battery, charger and ' + r.attachmentName + ' trimmer?' : '',
-        contents:r.attachment ? battery + ' battery + ' + r.chargerName + ' charger + ' + r.attachmentName + ' trimmer' :
-          (r.count > 1 ? r.count + ' batteries' : 'Battery') + ' (' + battery + ') + ' + r.chargerName + ' charger',
         unitPrice:u.price/100,setPrice:previews.get(u.pn),
         status:group ? 'set' : u.choice === 'no' || resolved.has(u.id) ? 'unit' : 'pending',
         missing:missing ? 'Scan ' + battery + ' battery' : ''};
