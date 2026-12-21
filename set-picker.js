@@ -54,6 +54,9 @@
       background:var(--paper);border:1px solid var(--edge);border-radius:7px;min-height:30px;padding:3px 10px}
     #setPicker .sp-choices button {display:flex;align-items:center;gap:12px;text-align:left;padding:4px 12px 4px 4px;
       color:var(--ink);min-width:0;overflow-wrap:anywhere}
+    /* Keep the two scan targets at the outside edges, even when stacked. */
+    #setPicker .sp-choices [data-set=no] {flex-direction:row-reverse;padding:4px 4px 4px 12px;text-align:right}
+    #setPicker [data-set=no] .sp-choice {justify-content:flex-end}
     #setPicker :is(button,select):hover {background:var(--hover);border-color:var(--action)}
     #setPicker button:active {background:var(--ground)}
     #setPicker :is(button,select):focus-visible {outline:2px solid var(--ink);outline-offset:2px}
@@ -68,13 +71,6 @@
     #setPicker .sp-result {font-size:15px;overflow-wrap:anywhere}
     #setPicker .sp-result strong {color:var(--action)}
     #setPicker .sp-result.needs strong {color:var(--warning)}
-    #setPicker .sp-choices.has-extra {grid-template-columns:repeat(3,minmax(0,1fr))}
-    #setPicker .has-extra .sp-choice {font-size:17px}
-    @container (max-width:730px) {
-      #setPicker .sp-choices.has-extra {grid-template-columns:minmax(0,1fr)}
-      #setPicker .has-extra svg {width:66px;height:66px}
-      #setPicker .has-extra .sp-contents {font-size:13px}
-    }
     @container (max-width:670px) {
       #setPicker .sp-choices {gap:8px}
       #setPicker .sp-choices button {gap:8px;padding-right:8px}
@@ -101,9 +97,6 @@
         <div class="sp-choices">
           <button type="button" data-set="yes"><svg aria-hidden="true"></svg>
             <span><span class="sp-choice"><b>Yes, set</b><strong></strong></span><span class="sp-contents"></span></span>
-          </button>
-          <button type="button" data-set="attachment" hidden><svg aria-hidden="true"></svg>
-            <span><span class="sp-choice"><b></b><strong></strong></span><span class="sp-contents"></span></span>
           </button>
           <button type="button" data-set="no"><svg aria-hidden="true"></svg>
             <span class="sp-choice"><b>No, tool only</b><strong></strong></span>
@@ -149,7 +142,6 @@
     }
   }
 
-  const choices = [['yes','Y',true], ['no','N',false], ['attachment','T','attachment']];
   function choose(activeToken, yes) {
     if (!activeToken || activeToken !== token) return;
     token = changing = null;
@@ -158,19 +150,10 @@
   }
 
   function question(item, items) {
-    const newQuestion = !token || current?.id !== item.id || current.status !== item.status || current.attachment !== item.attachment;
+    const newQuestion = !token || current?.id !== item.id || current.status !== item.status;
     current = item;
     const batteries = /batteries/i.test(item.contents) ? 'batteries' : 'battery';
-    find('.sp-title').textContent = label(item) + ' — ' + (item.attachment ? 'Which one?' : item.question || 'Include the ' + batteries + ' and charger?');
-    find('.sp-choices').classList.toggle('has-extra', !!item.attachment);
-    find('[data-set=attachment]').hidden = !item.attachment;
-    find('[data-set=yes] b').textContent = item.attachment ? 'Battery set' : 'Yes, set';
-    find('[data-set=no] b').textContent = item.attachment ? 'Tool only' : 'No, tool only';
-    if (item.attachment) {
-      find('[data-set=attachment] b').textContent = 'Set + ' + item.attachment;
-      find('[data-set=attachment] strong').textContent = fmt(item.attachmentPrice);
-      find('[data-set=attachment] .sp-contents').textContent = 'Battery + charger + trimmer attachment';
-    }
+    find('.sp-title').textContent = label(item) + ' — ' + (item.question || 'Include the ' + batteries + ' and charger?');
     find('.sp-position').textContent = 'Set ' + (items.indexOf(item) + 1) + ' of ' + items.length;
     find('.sp-cancel').hidden = !changing;
     find('.sp-contents').textContent = Array.isArray(item.contents) ? item.contents.join(' + ') : item.contents;
@@ -181,17 +164,16 @@
     // Version 2-M, 26 ASCII bytes. A fresh pair on every advance, Change, restore or tab switch.
     const activeToken = token = Array.from(crypto.getRandomValues(new Uint8Array(8)),
       n => n.toString(16).padStart(2, '0')).join('').toUpperCase();
-    for (const [name, code, answer] of choices) {
+    for (const yes of [true, false]) {
       // Replacing the hit target cancels a press held across an automatic advance.
-      const old = find('[data-set=' + name + ']');
-      if (old.hidden) continue;
+      const old = find(yes ? '[data-set=yes]' : '[data-set=no]');
       const button = old.cloneNode(true);
       old.replaceWith(button);
       const qr = new QRCode(2, 0);
-      qr.addData(prefix + activeToken + ':' + code);
+      qr.addData(prefix + activeToken + ':' + (yes ? 'Y' : 'N'));
       qr.make();
       window.mpeDrawQR(button.querySelector('svg'), qr.modules.map(row => row.map(Number).join('')).join('/'));
-      button.onclick = event => { if (event.detail < 2) choose(activeToken, answer); };
+      button.onclick = event => { if (event.detail < 2) choose(activeToken, yes); };
     }
   }
 
@@ -233,14 +215,12 @@
   function scan(raw, hardware) {
     if (typeof raw !== 'string' || !raw.startsWith(prefix)) return false;
     if (hardware && token && !document.hidden) {
-      for (const [name, code, answer] of choices) {
-        if (raw !== prefix + token + ':' + code) continue;
-        const button = find('[data-set=' + name + ']');
-        if (button.hidden) return true;
+      const yes = raw === prefix + token + ':Y';
+      if (yes || raw === prefix + token + ':N') {
+        const button = find(yes ? '[data-set=yes]' : '[data-set=no]');
         const box = button.querySelector('svg').getBoundingClientRect();
         if (box.width && button.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2))) {
-          choose(token, answer);
-          return true;
+          choose(token, yes);
         }
       }
     }

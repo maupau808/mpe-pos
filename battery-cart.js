@@ -4,11 +4,9 @@ window.MPEBatteryCart = (() => {
   const { recipes, solve } = window.MPEBatterySets;
   const tools = new Map(recipes.map(r => [r.tool, r]));
   const kits = new Map(recipes.map(r => [r.set, r]));
-  const attachments = new Set();
-  for (const r of recipes) if (r.extra) {
-    kits.set(r.extra.set,r);
-    attachments.add(r.extra.pn);
-  }
+  const attachments = new Set(recipes.map(r => r.attachment).filter(Boolean));
+  // The catalog has a second KMA package that MPE does not sell.
+  const unsold = p => (p._nPN ?? normalizePN(p.pn)) === 'FA080116810' && /^stihl$/i.test(p.make);
   const chargers = new Set(recipes.map(r => r.charger));
   const batteries = new Set(recipes.map(r => r.battery));
   const ap = new Set(['48504006586', '48504006591']);
@@ -31,9 +29,8 @@ window.MPEBatteryCart = (() => {
     return cents(bulkPriceTotal(n, price(pn) / 100, activeSaleForPart(p)));
   }
   function valid(r) {
-    return r && [r.tool,r.set,r.battery,r.charger].every(pn => price(pn) != null);
+    return r && [r.tool,r.set,r.battery,r.charger,r.attachment].filter(Boolean).every(pn => price(pn) != null);
   }
-  const extraAvailable = r => r?.extra && price(r.extra.pn) != null && price(r.extra.set) != null;
   const component = pn => batteries.has(pn) || chargers.has(pn) || attachments.has(pn);
   const charger = p => /^stihl$/i.test(p?.make) &&
     (chargers.has(normalizePN(p.pn)) || /^AL[ -]?\d/i.test(p.desc) && /charger/i.test(p.desc));
@@ -42,10 +39,13 @@ window.MPEBatteryCart = (() => {
     if (normalizePN(p.pn) === specialPN && part(specialBattery) && part(specialCharger)) {
       return {...part(specialBattery), _batterySpecial:true};
     }
+    // An old carton code should ask the same question as the motor.
+    if (unsold(p)) {
+      const motor = part('FA080116801');
+      return motor ? {...motor, _askSet:true} : null;
+    }
     const r = kits.get(normalizePN(p.pn));
-    if (!valid(r)) return null;
-    if (r.extra?.set === normalizePN(p.pn)) return extraAvailable(r) ? {...part(r.tool), _withAttachment:true} : null;
-    return part(r.tool);
+    return valid(r) ? part(r.tool) : null;
   }
   let sequence = 0;
   let updating = false, active = false, tracking = false, questions = [], loading = false;
@@ -58,20 +58,26 @@ window.MPEBatteryCart = (() => {
     const pn = normalizePN(p.pn);
     if (p._freeEntry || !/^stihl$/i.test(p.make) || !(tools.has(pn) || component(pn))) return;
     const el = byId('price-' + i);
-    el._set = { id: crypto.randomUUID(), sequence:++sequence, pn, choices: selected ? [p._withAttachment ? 'attachment' : 'yes'] : [], special:p._batterySpecial, desc: p.desc || '',
+    el._set = { id: crypto.randomUUID(), sequence:++sequence, pn, choices: selected && !p._askSet ? ['yes'] : [], special:p._batterySpecial, desc: p.desc || '',
       price: el.dataset.price, original: el.dataset.originalEa, discount: el.dataset.discountPerUnit };
     el.dataset.setLine = i;
   }
   function snapshot(i) {
     const el = byId('price-' + i), s = el?._set;
     if (!s) return undefined;
-    return { id:s.id, sequence:s.sequence, desc:s.desc, pn:s.pn, choices:s.choices.slice(), virtual:s.virtual, manual:s.manual, special:s.special, override:s.override, previous:s.previous };
+    return { id:s.id, sequence:s.sequence, desc:s.desc, pn:s.pn, choices:s.choices.slice(), kit:tools.get(s.pn)?.set, virtual:s.virtual, manual:s.manual, special:s.special, override:s.override, previous:s.previous };
   }
   function restore(i, data) {
     const s = byId('price-' + i)?._set;
     if (!s || data.pn !== s.pn) return;
     sequence = Math.max(sequence,data.sequence || 0);
-    Object.assign(s, {id:data.id, sequence:data.sequence || s.sequence, desc:data.desc ?? s.desc, choices:data.choices.slice(), virtual:data.virtual, manual:data.manual, special:data.special, checked:true, override:data.override, previous:data.previous});
+    const choices = data.choices.slice();
+    // A draft from the three-button version may have selected the discontinued
+    // option. Ask again without dropping scans or adding a trimmer silently.
+    if (!data.kit && tools.get(s.pn)?.attachment) {
+      choices.forEach((v,n) => { choices[n] = v === 'attachment' ? 'yes' : v === 'yes' ? '' : v; });
+    }
+    Object.assign(s, {id:data.id, sequence:data.sequence || s.sequence, desc:data.desc ?? s.desc, choices, virtual:data.virtual, manual:data.manual, special:data.special, checked:true, override:data.override, previous:data.previous});
   }
   function rows() {
     return Array.from(tbody.querySelectorAll('[data-set-line]'), el => {
@@ -116,7 +122,7 @@ window.MPEBatteryCart = (() => {
       if (s.included) return;
       if (s.grouped || s.special) {
         s.override = true;
-        s.choices = Array(Number(byId('qty-' + i).value) || 1).fill(s.withAttachment ? 'attachment' : 'yes');
+        s.choices = Array(Number(byId('qty-' + i).value) || 1).fill('yes');
         delete s.output;
         return;
       }
@@ -166,7 +172,7 @@ window.MPEBatteryCart = (() => {
     if (_nextTransactionBusy || _embeddedEdit || _printPreparationPromise || _directPrintInFlight) return;
     for (const {s,qty} of rows()) {
       for (let n=0; n<qty; n++) if (s.id + '/' + n === id) {
-        s.choices[n] = yes === 'attachment' ? 'attachment' : yes ? 'yes' : 'no';
+        s.choices[n] = yes ? 'yes' : 'no';
         if (!yes) delete s.override;
         updateSummary();
         return;
@@ -319,8 +325,7 @@ window.MPEBatteryCart = (() => {
       for (const id of group.batteries) include(parent.i,index.get(id).row);
       for (let n=group.batteries.length;n<r.count;n++) include(parent.i,expect(r.battery,group.tool));
       include(parent.i,group.charger ? index.get(group.charger).row : expect(r.charger,group.tool));
-      parent.s.withAttachment = 'attachment' in group;
-      if (parent.s.withAttachment) include(parent.i,group.attachment ? index.get(group.attachment).row : expect(r.extra.pn,group.tool));
+      if (r.attachment) include(parent.i,group.attachment ? index.get(group.attachment).row : expect(r.attachment,group.tool));
     }
     for (const row of placeholders) clearMobileRow(row.i);
     for (const [parent,list] of children) {
@@ -352,13 +357,14 @@ window.MPEBatteryCart = (() => {
       const battery = ap.has(r.battery) ? 'AP 300 S or AP 30.1' : r.batteryName;
       if (!previews.has(u.pn)) {
         const preview = solve({units:[{...u, choice:'yes'}], price, bulk});
-        const attachment = extraAvailable(r) && solve({units:[{...u,choice:'attachment'}],price,bulk});
-        previews.set(u.pn, {setPrice:preview.total/100, ...(attachment ? {attachmentPrice:attachment.total/100, attachment:r.extra.name} : {})});
+        previews.set(u.pn,preview.total/100);
       }
       return {id:u.id,name:r.name,serial,confirmation:group && !missing && _docType !== 'quote' ?
         (r.count === 1 ? 'Battery scanned' : 'Batteries scanned') : '',
-        contents:(r.count > 1 ? r.count + ' batteries' : 'Battery') + ' (' + battery + ') + ' + r.chargerName + ' charger',
-        unitPrice:u.price/100,...previews.get(u.pn),
+        question:r.attachment ? 'Include the battery, charger and ' + r.attachmentName + ' trimmer?' : '',
+        contents:r.attachment ? battery + ' battery + ' + r.chargerName + ' charger + ' + r.attachmentName + ' trimmer' :
+          (r.count > 1 ? r.count + ' batteries' : 'Battery') + ' (' + battery + ') + ' + r.chargerName + ' charger',
+        unitPrice:u.price/100,setPrice:previews.get(u.pn),
         status:group ? 'set' : u.choice === 'no' || resolved.has(u.id) ? 'unit' : 'pending',
         missing:missing ? 'Scan ' + battery + ' battery' : ''};
     });
@@ -373,7 +379,7 @@ window.MPEBatteryCart = (() => {
     if (pending) window.MPESetPicker?.showPending();
     return pending;
   }
-  return {bind,reset,restore,snapshot,refresh,markManual,blocked,direct,charger,claim,
+  return {bind,reset,restore,snapshot,refresh,markManual,blocked,direct,charger,claim,unsold,
     get tracking(){return tracking;}, eligible:pn => tools.has(pn) || kits.has(pn) || component(pn),
     get active(){return active;}, get questions(){return questions;},
     set loading(value){loading = value;},
