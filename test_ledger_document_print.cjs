@@ -322,3 +322,26 @@ test('Add note stands alone, Note below hangs off its item: request, History req
   assert.ok(rowOf(html(request.lines.map(({ free, ...l }) => l)), 'nt', 'TOP'), 'no flag: the hook row it always had');
   assert.match(text, /<template data-name="counter\.row\.note">\n<tr class="nt"><td><\/td><td colspan="4">\{\{text\}\}<\/td><\/tr>/, 'the old piece is unchanged, so an old renderer prints notes as it did');
 });
+
+test('History keeps included identifiers for lookup but omits them on paper and in PDFs', () => {
+  const L = require('./ledger-data.js'), P = require('./ledger.js'), R = require('./document-renderer.js');
+  const template=R.parseTemplate(fs.readFileSync(path.join(__dirname,'document-template.html'),'utf8'));
+  for (const kind of ['invoice','quote','receipt']) {
+    const items = [
+      {pn:'FA080116801',desc:'KMA 80 R · Set',ea:429.99,sub:429.99,serials:['789012301']},
+      {pn:'45204006546',desc:' ↳ STIHL AK 30 S',ea:0,sub:0,serials:['789012302']},
+      {pn:'41802000471',desc:' ↳ FS-KM',ea:0,sub:0,serials:[]},
+      {pn:'48504006586',desc:'Extra battery',ea:200,sub:200,serials:['789012303']}
+    ].map(x=>({...x,qty:1,off:0}));
+    const req=P.requestFromRecord({kind,date:'2026-12-20',number:'L21001',name:'TEST',items,total:659.68});
+    assert.deepEqual(req.lines.map(l=>l.part_number),['FA080116801','','','48504006586']);
+    assert.equal(items[1].pn,'45204006546');
+    assert.equal(req.lines[1].description,' ↳ AK 30 S');
+    for(const style of ['clean','counter']) {
+      const html=R.renderOfficialHtml(template,L.factsFromRequest(req),{},{...R.DEFAULT_SETTINGS,style},'customer');
+      assert.doesNotMatch(html,/45204006546|41802000471/);
+      assert.match(html,/789012302/);
+      assert.match(html,/48504006586/);
+    }
+  }
+});

@@ -1003,7 +1003,13 @@ body.embedded-edit #counterView .cv-kf>*{order:0!important}
 .cv-results button:hover,.cv-results button.active{background:#e8f2eb}
 body.dark .cv-results button[data-cv-pick] strong{color:#c9d3cc}
 #counterView .cv-included .cv-description {font-size:17px;font-weight:500}
-#counterView .cv-included .cv-meta, #counterView .cv-included .cv-sn-overflow {padding-left:26px}
+#counterView .cv-included :is(.cv-pnw,.cv-meta,.cv-sn-overflow) {padding-left:40px}
+@media screen {
+  #searchRows .set-child:not(.print-included) .part-input {padding-left:18px}
+  #searchRows .set-child:not(.print-included) + .sn-tr .sn-row {margin-left:26px}
+}
+.print-included .search-wrap {visibility:hidden}
+.print-included + .sn-tr .sn-row {margin-left:26px}
 </style>
 <script>/* The report tool lives on the Mac's Tools server (localhost:8765): the counter PCs have none, so they never ask for it. Ctrl+. also loads it if the server was restarting as the page opened. */
 (()=>{if(window.mpeDesktop&&!/Mac/.test(navigator.platform))return;const load=cb=>{const t=document.createElement('script');t.src='http://localhost:8765/bug-report.js';if(cb)t.onload=cb;document.head.appendChild(t);};load();
@@ -1380,15 +1386,15 @@ function mpeLoadLib(kind) {
   <script src="ledger-tab.js"></script>
   <script src="email-draft.js"></script>
   <script src="email-window.js"></script>
-  <script src="ledger-data.js?v=2026.12.20.3"></script>
-  <script src="ledger-host.js?v=2026.12.20.3"></script>
+  <script src="ledger-data.js?v=2026.12.20.4"></script>
+  <script src="ledger-host.js?v=2026.12.20.4"></script>
   <script src="document-renderer.js"></script>
   <script src="shop-settings.js"></script>
   <script src="print-relay.js"></script>
-  <script src="battery-sets.js?v=2026.12.20.3"></script>
-  <script src="set-picker.js?v=2026.12.20.3"></script>
-  <script src="set-recovery.js?v=2026.12.20.3"></script>
-  <script src="battery-cart.js?v=2026.12.20.3"></script>
+  <script src="battery-sets.js?v=2026.12.20.4"></script>
+  <script src="set-picker.js?v=2026.12.20.4"></script>
+  <script src="set-recovery.js?v=2026.12.20.4"></script>
+  <script src="battery-cart.js?v=2026.12.20.4"></script>
 <script>
 // ─── CUSTOMER LIST (generated from QBO export by Playground/Archive/scripts_archive/build_customers.py) ─
 // Do not hand-edit between the markers; re-run the script to refresh.
@@ -1398,7 +1404,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.20.3';
+const POS_RELEASE = '2026.12.20.4';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -3561,7 +3567,7 @@ function stihlUnitDataMatrix(rawValue) {
   if (!candidates.length) candidates = stihlUnitModelParts(model);
   if (candidates.length > 1) {
     const bare = candidates.filter(p => window.MPEBatteryCart?.hasTool(normalizePN(p.pn)));
-    if (bare.length === 1 && candidates.every(p => p === bare[0] || window.MPEBatteryCart.direct(p) === bare[0])) candidates = bare;
+    if (bare.length === 1 && candidates.every(p => p === bare[0] || window.MPEBatteryCart.direct(p)?.pn === bare[0].pn)) candidates = bare;
   }
   return { productCode, serial, typeCode, model, mappedPN, candidates };
 }
@@ -8865,7 +8871,7 @@ function applyPart(i, part, options) {
   if (!part._freeEntry && !options?.skipAutomaticSale && (/labor/i.test(part.desc || '') || /labor/i.test(part.pn || ''))) {
     document.getElementById(`qty-${i}`).value = 30;
   }
-  if (part.warranty || (!options?.skipAutomaticSale && (sets?.hasTool(normalizePN(part.pn)) || (sets?.isComponent(normalizePN(part.pn)) && !sets?.charger(part))))) {
+  if (part.warranty || (!options?.skipAutomaticSale && (sets?.hasTool(normalizePN(part.pn)) || sets?.isBattery(normalizePN(part.pn))))) {
     const qty = parseFloat(document.getElementById(`qty-${i}`)?.value) || 1;
     renderSNFields(i, qty);
   } else {
@@ -9338,10 +9344,11 @@ function buildCopy2HTML() {
       ? `<span class="discount-line-total">(${esc(fmtPrint(lineOff))} off)</span>${esc(subVal)}`
       : esc(subVal);
 
+    const included = window.MPELedgerData.includedLine(desc);
     // 10 columns to match the live table and print CSS nth-child selectors:
     // 1:PN 2:Desc 3-6(hide) 7:Ea 8:Qty 9:Price 10(hide)
-    rowsHtml += `<tr${/^Discount$/i.test(pn) && /^Order discount\b/.test(desc) ? ' class="cv-order-print"' : ''}>
-      <td>${printMake(i) ? `<div class="search-wrap" data-make="${esc(printMake(i)).replace(/"/g, '&quot;')}"><span class="part-input">${esc(pn)}</span></div>` : esc(pn)}</td>
+    rowsHtml += `<tr${included ? ' class="print-included"' : /^Discount$/i.test(pn) && /^Order discount\b/.test(desc) ? ' class="cv-order-print"' : ''}>
+      <td>${included ? '' : printMake(i) ? `<div class="search-wrap" data-make="${esc(printMake(i)).replace(/"/g, '&quot;')}"><span class="part-input">${esc(pn)}</span></div>` : esc(pn)}</td>
       <td>${esc(desc)}</td>
       <td></td><td></td><td></td><td></td>
       <td style="text-align:right">${eaHtml}</td>
@@ -9504,7 +9511,7 @@ function ledgerDocumentRequest(preview) {   // preview: the register's no-save P
     // A blank note (saved as the "(note)" placeholder) is kept in the sale but left off the document (Trevor, report 9b53cfcc).
     lines: split.items.filter(item => item.pn !== 'Note' || (String(item.desc || '').trim() && String(item.desc).trim() !== '(note)')).map(item => (item.pn === 'Note'
       ? { kind: 'note', description: item.desc, ...(freeNotes.has(item) ? { free: true } : {}) }
-      : { kind: 'item', part_number: item.pn, make: item.make || '', description: item.desc, quantity: String(item.qty),
+      : { kind: 'item', ...window.MPELedgerData.documentProduct(item,item.make || ''), quantity: String(item.qty),
         serials: [...(item.sn || [])], original_unit_amount: m(item.discountPerUnit ? item.originalEa : item.ea),
         discount_amount: m(item.discountPerUnit || 0), unit_amount: m(item.ea), line_total: m(item.sub) }))
       .concat(creditCents ? [{ kind: 'note', description: window.MPELedgerData.storeCreditNote(creditCents / 100, cents(t.total)) }] : []),
@@ -9631,7 +9638,10 @@ function preparePrint() {
     const pn = tbody.querySelector(`[data-row="${i}"].part-input`)?.value || '';
     const isNote = pn === 'Note';
     const hasPart = (priceEl && priceEl.dataset.price && priceEl.dataset.price !== '') || isNote;
-    if (tr) tr.classList.toggle('print-hide', !hasPart);
+    if (tr) {
+      tr.classList.toggle('print-hide', !hasPart);
+      tr.classList.toggle('print-included', window.MPELedgerData.includedLine(document.getElementById('desc-' + i)?.textContent));
+    }
     // Also show/hide the SN sub-row matching this part row
     const snTr = tbody.querySelector(`tr[data-sn-for="${i}"]`);
     if (snTr) {
@@ -9745,7 +9755,7 @@ function cleanupPrint() {
       delete el.dataset.printBlank;
     }
   });
-  tbody.querySelectorAll('tr').forEach(tr => { tr.classList.remove('print-hide'); tr.classList.remove('print-qty1'); });
+  tbody.querySelectorAll('tr').forEach(tr => { tr.classList.remove('print-hide', 'print-included'); tr.classList.remove('print-qty1'); });
   const hdr = document.getElementById('hdr-unitprice');
   if (hdr) hdr.classList.remove('print-hide-hdr');
   document.getElementById('signatureBlock')?.classList.remove('active');
@@ -13268,7 +13278,7 @@ function sync(){
  if(_editLoadedRows)_editLoadedRows.forEach(i=>{if(rowIsEmpty(i))_editLoadedRows.delete(i);});
  const lineKinds=ids.map(i=>({pn:q(`#desc-${i}`)?.querySelector('.note-desc-input')?'Note':'x',noteKind:tbody.querySelector(`tr[data-row="${i}"]`)?.dataset.noteKind})),freeSet=window.MPELedgerData.freeNotes(lineKinds);
  for(const [k,i] of ids.entries()){const r=rowInfo(i),a=q(`[data-cv-id="${i}"]`),wait=scanAwaitingRow(i);a.classList.toggle('cv-await',wait);a.querySelector('.cv-description').placeholder=wait?'Type part to match':'';a.classList.toggle('cv-note-under',lineKinds[k].pn==='Note'&&!freeSet.has(lineKinds[k]));a.classList.toggle('cv-added',editLineAdded(i));a.classList.toggle('cv-mismatch',editLineMismatch(i));a.classList.toggle('cv-note-line',!!r.desc?.querySelector('.note-desc-input'));const held=r.part?.dataset.partsHold==='1';a.querySelector('[data-cv-prices]').hidden=!held;a.querySelector('[data-cv-serial]').hidden=wait||!!r.note||r.sn.length>0||_docType==='quote'||!String(r.name||'').trim();const values={desc:wait?'':r.name,cost:plain(r.cost),margin:r.charged>0?pctText(marginPercent(r.cost,r.charged)):'',discount:r.price?.dataset.cvDiscountRate?`${r.price.dataset.cvDiscountRate}%`:plain(r.off),ea:held&&!r.base?'':plain(r.base),qty:String(r.qty),sub:held&&!r.total?'':plain(r.total)};for(const [k,v] of Object.entries(values)){const el=a.querySelector(`[data-cv-field="${k}"]`);if(el!==document.activeElement)el.value=v;el.disabled=!!q(`#price-input-${i}`)?.disabled;}a.querySelector('.cv-discount').classList.toggle('cv-on',r.off>0||!!r.price?.dataset.cvDiscountRate);const pn=String(r.part?.dataset.partVariant||r.part?.dataset.partPn||'').trim();{const el=a.querySelector('.cv-pn');if(el!==document.activeElement){el.value=wait?scanIssues.get(i).rawValue:pn&&pn.toUpperCase()!==String(r.name).trim().toUpperCase()?pn:'';el.hidden=!el.value;MPECopyPn.append(el.parentNode,wait?'':el.value);}}
- const child=r.name.trimStart().startsWith('↳ ');
+ const child=window.MPELedgerData.includedLine(r.name);
  a.classList.toggle('cv-included',child);
  for(const field of a.querySelectorAll('[data-cv-field="ea"],[data-cv-field="sub"],[data-cv-field="margin"],[data-cv-field="discount"]'))field.readOnly=child;
  const check=a.querySelector('[data-cv-field="restock"]'),source=r.tr.querySelector('.reorder-toggle');check.checked=!!source?.checked;check.disabled=!!source?.disabled;syncSerials(a,r);}

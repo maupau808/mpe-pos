@@ -400,7 +400,7 @@
       customer: { name: r.name, company: r.company, phone: r.phone, email: r.email, ...billing },
       lines: r.items.filter(i => !split.rows.includes(i)).map(i => (i.pn === 'Note'
         ? { kind: 'note', description: i.desc, ...(free.has(i) ? { free: true } : {}) }
-        : { kind: 'item', part_number: i.pn, make: '', description: i.desc, quantity: s(i.qty) || '1', serials: i.serials.filter(x => !s(i.desc).toUpperCase().includes(x)), // QuickBooks already prints S/N in the description
+        : { kind: 'item', ...L.documentProduct(i), quantity: s(i.qty) || '1', serials: i.serials.filter(x => !s(i.desc).toUpperCase().includes(x)), // QuickBooks already prints S/N in the description
           original_unit_amount: m2(i.off ? i.origEa : i.ea), discount_amount: m2(i.off || 0), unit_amount: m2(i.ea), line_total: m2(i.sub) })),
       totals: { subtotal: m2(subtotal), card_fee: m2(cardFee), tax: m2(tax),
         rounding: m2(cents(r.total) - cents(subtotal) - cents(tax) - cents(cardFee) + cents(split.discount)), total: m2(r.total),

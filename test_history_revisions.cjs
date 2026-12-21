@@ -639,7 +639,7 @@ test('F03 embedded: hasUnsavedEdit is null-safe', () => {
 test('F03 edit-session page: Print, Ctrl/Cmd+P, Save, Auto print, PDF, email, charge, clear and the print/save/clear commands do nothing but flash', async () => {
  const fn = name => { const at = html.search(new RegExp(`\\n(async )?function ${name}\\(`)); return html.slice(at, html.indexOf('\n}\n', at) + 3); };
  const calls = [], flashes = [];
- const s = vm.createContext({MPE_EDIT_SESSION_PAGE: true, flashScanCommand: m => flashes.push(m), prepareAndSaveForPrint: async () => calls.push('save'),
+ const s = vm.createContext({window: {}, MPE_EDIT_SESSION_PAGE: true, flashScanCommand: m => flashes.push(m), prepareAndSaveForPrint: async () => calls.push('save'),
   commitActiveBridgeDraft: () => calls.push('clear'), _nextTransactionBusy: false, SCAN_COMMANDS: new Map([['P', 'PRINT'], ['S', 'SAVE'], ['N', 'SAVENEW'], ['D', 'DELETE'], ['Q', 'QTY+1']]),
   autoPrint: () => calls.push('auto'), saveOnly: () => calls.push('saveOnly'), saveAndClearTransaction: () => calls.push('next'), sheetHasContent: () => true, latestScannedItemRow: () => -1});
  const at = html.indexOf('function editSessionRefuses()'); vm.runInContext(html.slice(at, html.indexOf('\n}\n', at) + 3), s);

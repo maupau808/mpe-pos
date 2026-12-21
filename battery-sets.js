@@ -5,14 +5,16 @@
   const AP300S = '48504006586', AP301 = '48504006591', AP200S = '48504006566';
   const AK10 = '45204006516', AK20 = '45204006536', AK30S = '45204006546', AS2 = 'EA024006501';
   const AL101 = '48504302522', AL301 = 'EA094305502', AL1 = 'EA174302502', AL52 = 'EA114305702';
+  const trimmer = {pn:'41802000471', name:'FS-KM', set:'FA080116811'};
   const names = {
+    [trimmer.pn]:trimmer.name,
     [AP300S]: 'AP 300 S', [AP301]: 'AP 30.1', [AP200S]: 'AP 200 S',
     [AK10]: 'AK 10', [AK20]: 'AK 20', [AK30S]: 'AK 30 S', [AS2]: 'AS 2',
     [AL101]: 'AL 101', [AL301]: 'AL 301', [AL1]: 'AL 1', [AL52]: 'AL 5-2'
   };
 
   // Exact Master numbers from the MPE price list, hangtag SET_ITEMS and 2026
-  // STIHL dealer manual. No inferred suffixes, replacement SKUs or attachment kits.
+  // STIHL dealer manual. Use exact numbers for both KMA 80 R configurations.
   const recipes = [
     ['FA010115726', 'FA010125704US', 'FSA 140 R', AP301, AL101],
     ['LA012000097US', 'LA010126405', 'HTA 160', AP301, AL101],
@@ -40,6 +42,7 @@
     ['LA020116401', 'LA022000018', 'HTA 50', AK20, AL101],
     ['MA040115861', 'MA040115867', 'MSA 60 C-B', AK20, AL101],
     ['SA040117303', 'SA042110000', 'SEA 60', AK20, AL101],
+    ['FA080116801', 'FA080116810', 'KMA 80 R', AK30S, AL101, 1, trimmer],
     ['MA040115845', 'MA040115835', 'MSA 80 C-B', AK30S, AL101],
     ['WA310111400', 'WA312110000', 'RMA 348', AK30S, AL101],
     ['WA310111420US', 'WA312110001', 'RMA 348 V', AK30S, AL101],
@@ -53,8 +56,8 @@
     ['FA100115701', 'FA100115711', 'FSA 30', AS2, AL1],
     ['RA020117601', 'RA020117611', 'RCA 20', AS2, AL1, 2],
     ['SA060118201', 'SA060118211', 'KOA 20', AS2, AL1]
-  ].map(([tool, set, name, battery, charger, count = 1]) => ({
-    tool, set, name, battery, count, charger, batteryName: names[battery], chargerName: names[charger]
+  ].map(([tool, set, name, battery, charger, count = 1, extra]) => ({
+    tool, set, name, battery, count, charger, extra, batteryName: names[battery], chargerName: names[charger]
   }));
   const byTool = new Map(recipes.map(r => [r.tool, r]));
   const parts = Object.keys(names);
@@ -79,7 +82,11 @@
       if (!r) continue;
       toolCount++;
       const setPrice = price(r.set);
-      if (u.choice !== 'no' && valid(setPrice)) tools.push({u, r, setPrice});
+      if (u.choice === 'no' || !valid(setPrice)) continue;
+      const extraPrice = r.extra && price(r.extra.set);
+      const withExtra = valid(extraPrice) && valid(price(r.extra.pn));
+      const required = withExtra && u.choice === 'attachment';
+      tools.push({u:required ? {...u, choice:'yes'} : u, r, setPrice, required, extraPrice:withExtra ? extraPrice : null});
     }
 
     // Reserve manual choices before considering automatic matches. Virtual
@@ -96,7 +103,8 @@
         inventory[pn].push({pn, price: valid(p) ? p : Infinity});
       }
     }
-    for (const {r} of manual) {
+    for (const {r, required} of manual) {
+      if (required) reserve(r.extra.pn);
       for (let i = 0; i < r.count; i++) reserve(r.battery);
       reserve(r.charger);
     }
@@ -136,18 +144,28 @@
     }
     const order = (a, b) => Number(interchangeable(a.r.battery)) - Number(interchangeable(b.r.battery)) ||
       family(a.r.battery).localeCompare(family(b.r.battery)) ||
-      a.r.tool.localeCompare(b.r.tool);
+      a.r.tool.localeCompare(b.r.tool) || Number(a.required) - Number(b.required);
     const pending = [...automatic.filter(t => complete(t.r)).sort(order), ...manual.sort(order)];
     const last = new Map();
     for (const t of pending) {
-      for (const pn of [t.r.battery, t.r.charger]) {
+      for (const pn of [t.r.battery, t.r.charger, t.r.extra?.pn].filter(Boolean)) {
         if (!interchangeable(pn) && pn !== AL301) last.set(pn, t);
       }
     }
     for (const t of pending) {
       const {u, r, setPrice} = t;
       const next = new Map(states); // Keep the option to pay for the parts separately.
-      const options = batteryOptions(t);
+      // Compare the base set plus a loose attachment with the trimmer set.
+      // Both consume the same battery and charger, only one consumes the FS-KM.
+      const options = [];
+      for (const option of batteryOptions(t)) {
+        if (!t.required) options.push({...option, amount:setPrice});
+        if (t.extraPrice != null) {
+          const attachment = r.extra.pn;
+          const amount = t.required ? Math.min(t.extraPrice, setPrice + price(attachment)) : t.extraPrice;
+          options.push({...option, amount, attachment});
+        }
+      }
       const capacity = pn => u.choice === 'yes' ? inventory[pn].length : scanned[pn];
       for (const s of states.values()) {
         const used = s.used;
@@ -156,17 +174,19 @@
           if (n + r.count > free[family(r.battery)] || used[r.charger] >= free[r.charger]) continue;
         }
         if (used[r.charger] >= capacity(r.charger)) continue;
-        for (const {batteries, kept} of options) {
+        for (const {batteries, kept, amount, attachment} of options) {
+          if (attachment && used[attachment] >= (t.required ? inventory[attachment].length : free[attachment])) continue;
           const counts = {...used};
           counts[r.charger]++;
+          if (attachment) counts[attachment]++;
           if (batteries.some(pn => ++counts[pn] > capacity(pn))) continue;
           const key = Object.values(counts).join(',');
           const candidate = {
-            used: counts, delta: s.delta + setPrice - u.price,
+            used: counts, delta: s.delta + amount - u.price,
             kept: s.kept + kept,
             mixed: s.mixed + Number(batteries[0] !== batteries[batteries.length - 1]),
             swaps: s.swaps + batteries.filter(pn => pn !== r.battery).length,
-            groups: [...s.groups, {...t, batteries}]
+            groups: [...s.groups, {...t, batteries, attachment, setPrice:amount}]
           };
           if (better(candidate, next.get(key))) next.set(key, candidate);
         }
@@ -233,16 +253,17 @@
     const rates = new Map(), groups = [], cursor = zeros();
     loose(best, rates);
     const prices = Object.fromEntries(units.map(u => [u.id, rates.get(u) ?? u.price]));
-    function claim({u, r, batteries}, amount) {
+    function claim({u, r, batteries, attachment}, amount) {
       const take = pn => inventory[pn][cursor[pn]++];
       const cells = batteries.map(take), charger = take(r.charger);
-      for (const item of [...cells, charger]) {
+      const extra = attachment && take(attachment);
+      for (const item of [...cells, charger, extra].filter(Boolean)) {
         if (amount == null) prices[u.id] += rates.get(item);
         if (item.id != null) prices[item.id] = 0;
       }
       if (amount != null) prices[u.id] = amount;
       groups.push({tool: u.id, recipe: r, batteries: cells.filter(b => b.id != null).map(b => b.id),
-        charger: charger.id ?? null});
+        charger: charger.id ?? null, ...(extra ? {attachment:extra.id ?? null} : {})});
     }
     // Preserve early scans on explicit choices when an identical tool arrives.
     for (const t of best.groups.filter(t => t.u.choice === 'yes')) claim(t, t.setPrice);
@@ -256,7 +277,7 @@
         const used = {...cursor};
         return option.batteries.every(pn => ++used[pn] <= inventory[pn].length);
       });
-      claim({...t, batteries}, null);
+      claim({...t, batteries, attachment:t.required && t.r.extra.pn}, null);
     }
     return {groups, prices, total: sum(Object.values(prices)), resolved};
   }

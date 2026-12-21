@@ -4,6 +4,11 @@ window.MPEBatteryCart = (() => {
   const { recipes, solve } = window.MPEBatterySets;
   const tools = new Map(recipes.map(r => [r.tool, r]));
   const kits = new Map(recipes.map(r => [r.set, r]));
+  const attachments = new Set();
+  for (const r of recipes) if (r.extra) {
+    kits.set(r.extra.set,r);
+    attachments.add(r.extra.pn);
+  }
   const chargers = new Set(recipes.map(r => r.charger));
   const batteries = new Set(recipes.map(r => r.battery));
   const ap = new Set(['48504006586', '48504006591']);
@@ -28,6 +33,8 @@ window.MPEBatteryCart = (() => {
   function valid(r) {
     return r && [r.tool,r.set,r.battery,r.charger].every(pn => price(pn) != null);
   }
+  const extraAvailable = r => r?.extra && price(r.extra.pn) != null && price(r.extra.set) != null;
+  const component = pn => batteries.has(pn) || chargers.has(pn) || attachments.has(pn);
   const charger = p => /^stihl$/i.test(p?.make) &&
     (chargers.has(normalizePN(p.pn)) || /^AL[ -]?\d/i.test(p.desc) && /charger/i.test(p.desc));
   const specialPN = 'PKGAP301AL101', specialBattery = '48504006591', specialCharger = '48504302522';
@@ -36,20 +43,22 @@ window.MPEBatteryCart = (() => {
       return {...part(specialBattery), _batterySpecial:true};
     }
     const r = kits.get(normalizePN(p.pn));
-    return valid(r) ? part(r.tool) : null;
+    if (!valid(r)) return null;
+    if (r.extra?.set === normalizePN(p.pn)) return extraAvailable(r) ? {...part(r.tool), _withAttachment:true} : null;
+    return part(r.tool);
   }
   let sequence = 0;
   let updating = false, active = false, tracking = false, questions = [], loading = false;
   function reset(i) {
     const el = byId('price-' + i);
     if (el?._set?.included) byId('sub-' + i).readOnly = false;
-    if (el) { delete el._set; el.removeAttribute('data-set-line'); }
+    if (el) { delete el._set; el.removeAttribute('data-set-line'); el.closest('tr').classList.remove('set-child'); }
   }
   function bind(i, p, selected) {
     const pn = normalizePN(p.pn);
-    if (p._freeEntry || !/^stihl$/i.test(p.make) || !(tools.has(pn) || batteries.has(pn) || chargers.has(pn))) return;
+    if (p._freeEntry || !/^stihl$/i.test(p.make) || !(tools.has(pn) || component(pn))) return;
     const el = byId('price-' + i);
-    el._set = { id: crypto.randomUUID(), sequence:++sequence, pn, choices: selected ? ['yes'] : [], special:p._batterySpecial, desc: p.desc || '',
+    el._set = { id: crypto.randomUUID(), sequence:++sequence, pn, choices: selected ? [p._withAttachment ? 'attachment' : 'yes'] : [], special:p._batterySpecial, desc: p.desc || '',
       price: el.dataset.price, original: el.dataset.originalEa, discount: el.dataset.discountPerUnit };
     el.dataset.setLine = i;
   }
@@ -73,7 +82,7 @@ window.MPEBatteryCart = (() => {
   // An actual scan replaces the expected item, never a second charge.
   function claim(p, serial) {
     const pn = normalizePN(p.pn);
-    if (!active || (!batteries.has(pn) && !chargers.has(pn))) return false;
+    if (!active || !component(pn)) return false;
     const current = rows();
     const special = current.find(x => x.s.special && x.s.pn === pn && x.sn.includes(''));
     if (special) {
@@ -92,7 +101,7 @@ window.MPEBatteryCart = (() => {
     updating = true;
     try {
       applyMobilePart(i,p,{skipFocus:true});
-      if (serial && !charger(p)) fillRowSerial(i,serial);
+      if (serial && batteries.has(pn)) fillRowSerial(i,serial);
       markScanOriginRow(i);
       rememberLatestScannedSaleRow(i);
       pendingUnitSerialRow = rowNeedsUnitSerial(i) ? i : null;
@@ -107,7 +116,7 @@ window.MPEBatteryCart = (() => {
       if (s.included) return;
       if (s.grouped || s.special) {
         s.override = true;
-        s.choices = Array(Number(byId('qty-' + i).value) || 1).fill('yes');
+        s.choices = Array(Number(byId('qty-' + i).value) || 1).fill(s.withAttachment ? 'attachment' : 'yes');
         delete s.output;
         return;
       }
@@ -131,6 +140,8 @@ window.MPEBatteryCart = (() => {
     input.readOnly = included;
     byId('sub-' + i).readOnly = included;
     if (desc.textContent !== s.label) desc.textContent = s.label;
+    const tr = el.closest('tr');
+    tr.classList.toggle('set-child', included);
     if (s.override) { updateSubtotal(i); return; }
     const base = Number(s.price);
     const each = amount == null ? base : amount / 100 / qty;
@@ -142,7 +153,6 @@ window.MPEBatteryCart = (() => {
     el.dataset.price = each;
     s.output = each;
     input.value = fmt(each);
-    const tr = el.closest('tr');
     if (tr.dataset.pkgUnits) tr.dataset.pkgPrice = String(each);
     renderLineDiscount(i);
     renderMobileDiscountState(i);
@@ -156,7 +166,7 @@ window.MPEBatteryCart = (() => {
     if (_nextTransactionBusy || _embeddedEdit || _printPreparationPromise || _directPrintInFlight) return;
     for (const {s,qty} of rows()) {
       for (let n=0; n<qty; n++) if (s.id + '/' + n === id) {
-        s.choices[n] = yes ? 'yes' : 'no';
+        s.choices[n] = yes === 'attachment' ? 'attachment' : yes ? 'yes' : 'no';
         if (!yes) delete s.override;
         updateSummary();
         return;
@@ -245,7 +255,7 @@ window.MPEBatteryCart = (() => {
     for (const [id,row] of reserved) allocation.set(id,row.s.id);
     for (const group of plan.groups) {
       allocation.set(group.tool,group.tool);
-      for (const id of [...group.batteries,group.charger]) if (id) allocation.set(id,group.tool);
+      for (const id of [...group.batteries,group.charger,group.attachment]) if (id) allocation.set(id,group.tool);
     }
     let split = false;
     for (const row of lines) {
@@ -309,6 +319,8 @@ window.MPEBatteryCart = (() => {
       for (const id of group.batteries) include(parent.i,index.get(id).row);
       for (let n=group.batteries.length;n<r.count;n++) include(parent.i,expect(r.battery,group.tool));
       include(parent.i,group.charger ? index.get(group.charger).row : expect(r.charger,group.tool));
+      parent.s.withAttachment = 'attachment' in group;
+      if (parent.s.withAttachment) include(parent.i,group.attachment ? index.get(group.attachment).row : expect(r.extra.pn,group.tool));
     }
     for (const row of placeholders) clearMobileRow(row.i);
     for (const [parent,list] of children) {
@@ -340,12 +352,13 @@ window.MPEBatteryCart = (() => {
       const battery = ap.has(r.battery) ? 'AP 300 S or AP 30.1' : r.batteryName;
       if (!previews.has(u.pn)) {
         const preview = solve({units:[{...u, choice:'yes'}], price, bulk});
-        previews.set(u.pn, preview.total);
+        const attachment = extraAvailable(r) && solve({units:[{...u,choice:'attachment'}],price,bulk});
+        previews.set(u.pn, {setPrice:preview.total/100, ...(attachment ? {attachmentPrice:attachment.total/100, attachment:r.extra.name} : {})});
       }
       return {id:u.id,name:r.name,serial,confirmation:group && !missing && _docType !== 'quote' ?
         (r.count === 1 ? 'Battery scanned' : 'Batteries scanned') : '',
         contents:(r.count > 1 ? r.count + ' batteries' : 'Battery') + ' (' + battery + ') + ' + r.chargerName + ' charger',
-        unitPrice:u.price/100,setPrice:previews.get(u.pn)/100,
+        unitPrice:u.price/100,...previews.get(u.pn),
         status:group ? 'set' : u.choice === 'no' || resolved.has(u.id) ? 'unit' : 'pending',
         missing:missing ? 'Scan ' + battery + ' battery' : ''};
     });
@@ -361,8 +374,8 @@ window.MPEBatteryCart = (() => {
     return pending;
   }
   return {bind,reset,restore,snapshot,refresh,markManual,blocked,direct,charger,claim,
-    get tracking(){return tracking;}, eligible:pn => tools.has(pn) || kits.has(pn) || batteries.has(pn) || chargers.has(pn),
+    get tracking(){return tracking;}, eligible:pn => tools.has(pn) || kits.has(pn) || component(pn),
     get active(){return active;}, get questions(){return questions;},
     set loading(value){loading = value;},
-    hasTool:pn => tools.has(pn), isComponent:pn => batteries.has(pn) || chargers.has(pn)};
+    hasTool:pn => tools.has(pn), isComponent:component, isBattery:pn => batteries.has(pn)};
 })();
