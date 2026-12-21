@@ -1,0 +1,368 @@
+// Battery sets are a price on the existing physical lines. Keep each
+// serial with the part that was actually scanned, even in mixed sets.
+window.MPEBatteryCart = (() => {
+  const { recipes, solve } = window.MPEBatterySets;
+  const tools = new Map(recipes.map(r => [r.tool, r]));
+  const kits = new Map(recipes.map(r => [r.set, r]));
+  const chargers = new Set(recipes.map(r => r.charger));
+  const batteries = new Set(recipes.map(r => r.battery));
+  const ap = new Set(['48504006586', '48504006591']);
+  for (const pn of ap) batteries.add(pn);
+  const byId = id => document.getElementById(id);
+  const cents = n => Math.round(Number(n) * 100);
+  const serials = i => Array.from(tbody.querySelectorAll('tr[data-sn-for="' + i + '"] .sn-input'), x => x.value.trim());
+  const part = pn => (loaded ? exactScanParts(pn) : partsArray).find(p =>
+    !p._supersedeAlias && normalizePN(p.pn) === pn && /^stihl$/i.test(String(p.make).trim()));
+  function price(pn) {
+    const p = part(pn);
+    if (!(Number(p?.list) > 0)) return null;
+    const rule = activeSaleForPart(p);
+    return rule && rule.mode !== 'bulk'
+      ? Math.max(0, cents(Math.max(Number(rule.regular) || 0, p.list)) - cents(rule.discount))
+      : cents(p.list);
+  }
+  function bulk(pn, n) {
+    const p = part(pn);
+    return cents(bulkPriceTotal(n, price(pn) / 100, activeSaleForPart(p)));
+  }
+  function valid(r) {
+    return r && [r.tool,r.set,r.battery,r.charger].every(pn => price(pn) != null);
+  }
+  const charger = p => /^stihl$/i.test(p?.make) &&
+    (chargers.has(normalizePN(p.pn)) || /^AL[ -]?\d/i.test(p.desc) && /charger/i.test(p.desc));
+  const specialPN = 'PKGAP301AL101', specialBattery = '48504006591', specialCharger = '48504302522';
+  function direct(p) {
+    if (normalizePN(p.pn) === specialPN && part(specialBattery) && part(specialCharger)) {
+      return {...part(specialBattery), _batterySpecial:true};
+    }
+    const r = kits.get(normalizePN(p.pn));
+    return valid(r) ? part(r.tool) : null;
+  }
+  let sequence = 0;
+  let updating = false, active = false, tracking = false, questions = [], loading = false;
+  function reset(i) {
+    const el = byId('price-' + i);
+    if (el?._set?.included) byId('sub-' + i).readOnly = false;
+    if (el) { delete el._set; el.removeAttribute('data-set-line'); }
+  }
+  function bind(i, p, selected) {
+    const pn = normalizePN(p.pn);
+    if (p._freeEntry || !/^stihl$/i.test(p.make) || !(tools.has(pn) || batteries.has(pn) || chargers.has(pn))) return;
+    const el = byId('price-' + i);
+    el._set = { id: crypto.randomUUID(), sequence:++sequence, pn, choices: selected ? ['yes'] : [], special:p._batterySpecial, desc: p.desc || '',
+      price: el.dataset.price, original: el.dataset.originalEa, discount: el.dataset.discountPerUnit };
+    el.dataset.setLine = i;
+  }
+  function snapshot(i) {
+    const el = byId('price-' + i), s = el?._set;
+    if (!s) return undefined;
+    return { id:s.id, sequence:s.sequence, desc:s.desc, pn:s.pn, choices:s.choices.slice(), virtual:s.virtual, manual:s.manual, special:s.special, override:s.override, previous:s.previous };
+  }
+  function restore(i, data) {
+    const s = byId('price-' + i)?._set;
+    if (!s || data.pn !== s.pn) return;
+    sequence = Math.max(sequence,data.sequence || 0);
+    Object.assign(s, {id:data.id, sequence:data.sequence || s.sequence, desc:data.desc ?? s.desc, choices:data.choices.slice(), virtual:data.virtual, manual:data.manual, special:data.special, checked:true, override:data.override, previous:data.previous});
+  }
+  function rows() {
+    return Array.from(tbody.querySelectorAll('[data-set-line]'), el => {
+      const i = Number(el.dataset.setLine);
+      return {i,el,s:el._set,qty:Number(byId('qty-' + i).value) || 1, sn:serials(i)};
+    }).sort((a,b) => a.s.sequence - b.s.sequence);
+  }
+  // An actual scan replaces the expected item, never a second charge.
+  function claim(p, serial) {
+    const pn = normalizePN(p.pn);
+    if (!active || (!batteries.has(pn) && !chargers.has(pn))) return false;
+    const current = rows();
+    const special = current.find(x => x.s.special && x.s.pn === pn && x.sn.includes(''));
+    if (special) {
+      const slot = special.sn.indexOf('');
+      if (serial) tbody.querySelectorAll('tr[data-sn-for="' + special.i + '"] .sn-input')[slot].value = serial;
+      rememberLatestScannedSaleRow(special.i);
+      markScanOriginRow(special.i);
+      updateSummary();
+      return true;
+    }
+    const expected = current.filter(x => x.s.virtual && !x.sn.some(Boolean));
+    const row = expected.find(x => x.s.pn === pn) ||
+      expected.find(x => ap.has(pn) && ap.has(x.s.pn));
+    if (!row) return false;
+    const i = row.i;
+    updating = true;
+    try {
+      applyMobilePart(i,p,{skipFocus:true});
+      if (serial && !charger(p)) fillRowSerial(i,serial);
+      markScanOriginRow(i);
+      rememberLatestScannedSaleRow(i);
+      pendingUnitSerialRow = rowNeedsUnitSerial(i) ? i : null;
+    } finally { updating = false; }
+    updateSummary();
+    revealScannedResult(i);
+    return true;
+  }
+  function markManual(i) {
+    const s = byId('price-' + i)?._set;
+    if (s && !updating && !loading) {
+      if (s.included) return;
+      if (s.grouped || s.special) {
+        s.override = true;
+        s.choices = Array(Number(byId('qty-' + i).value) || 1).fill('yes');
+        delete s.output;
+        return;
+      }
+      s.manual = true;
+      delete s.virtual;
+      delete s.output;
+      const desc = byId('desc-' + i);
+      if (desc.textContent === s.label) desc.textContent = s.desc;
+    }
+  }
+  function write(row, amount, label, included = false) {
+    const {i,el,s,qty} = row;
+    const input = el.querySelector('.price-edit');
+    if (!input) return;
+    const desc = byId('desc-' + i);
+    if (desc.textContent.trim() !== s.label?.trim() && desc.textContent.trim() !== s.desc.trim()) {
+      s.desc = desc.textContent.trim().replace(/^↳\s*/, '').replace(/ · (Set|AL 101 special)$/, '');
+    }
+    s.included = included;
+    s.label = included ? ' ↳ ' + s.desc : label ? s.desc + ' · ' + label : s.desc;
+    input.readOnly = included;
+    byId('sub-' + i).readOnly = included;
+    if (desc.textContent !== s.label) desc.textContent = s.label;
+    if (s.override) { updateSubtotal(i); return; }
+    const base = Number(s.price);
+    const each = amount == null ? base : amount / 100 / qty;
+    const off = !included && !label && amount != null && each < base ? base - each : 0;
+    const orig = amount == null ? s.original : off ? base : undefined;
+    const discount = amount == null ? s.discount : off || undefined;
+    if (orig == null) delete el.dataset.originalEa; else el.dataset.originalEa = orig;
+    if (discount == null) delete el.dataset.discountPerUnit; else el.dataset.discountPerUnit = discount;
+    el.dataset.price = each;
+    s.output = each;
+    input.value = fmt(each);
+    const tr = el.closest('tr');
+    if (tr.dataset.pkgUnits) tr.dataset.pkgPrice = String(each);
+    renderLineDiscount(i);
+    renderMobileDiscountState(i);
+    updateSubtotal(i);
+    updateMarginForLine(i);
+    const mobile = byId('mdesc-' + i);
+    if (mobile) mobile.textContent = s.label;
+    if (byId('msub-' + i)) byId('msub-' + i).textContent = fmt(each * qty);
+  }
+  function answer(id, yes) {
+    if (_nextTransactionBusy || _embeddedEdit || _printPreparationPromise || _directPrintInFlight) return;
+    for (const {s,qty} of rows()) {
+      for (let n=0; n<qty; n++) if (s.id + '/' + n === id) {
+        s.choices[n] = yes ? 'yes' : 'no';
+        if (!yes) delete s.override;
+        updateSummary();
+        return;
+      }
+    }
+  }
+  function refresh() {
+    if (updating || loading) return;
+    const hasLines = !!tbody.querySelector('[data-set-line]');
+    if (!active && !tracking && !hasLines) return;
+    tracking = hasLines;
+    updating = true;
+    try { reconcile(); } finally { updating = false; }
+    window.MPESetRecovery?.sync(tracking);
+  }
+  function reconcile() {
+    const lines = rows(), units = [], index = new Map(), candidates = [];
+    const placeholders = [], specials = [];
+    // A typed battery special can use an earlier loose battery. Transfer
+    // its actual serial before removing the redundant line.
+    for (const target of lines) {
+      if (!target.s.special || target.s.checked) continue;
+      target.s.checked = true;
+      if (target.sn.some(Boolean) || target.qty !== 1) continue;
+      const source = lines.find(x => x.s.pn === specialBattery && !x.s.special &&
+        !x.s.manual && !x.s.virtual && !x.s.included && x.s.sequence < target.s.sequence);
+      if (!source) continue;
+      const serial = source.sn[source.qty - 1];
+      if (serial) fillRowSerial(target.i,serial);
+      if (source.el.closest('tr').dataset.scanOrigin) markScanOriginRow(target.i);
+      if (source.qty === 1) clearMobileRow(source.i);
+      else setRowQuantity(source.i,source.qty - 1);
+      return reconcile();
+    }
+    for (const row of lines) {
+      const {s,qty,sn} = row;
+      if (s.virtual && (sn.some(Boolean) || qty !== 1)) delete s.virtual;
+      if (s.virtual) { placeholders.push(row); continue; }
+      if (s.manual || !Number.isInteger(qty) || qty < 1 || qty > 999) {
+        if (!s.manual && s.output != null) write(row,null,'');
+        continue;
+      }
+      if (s.special) { specials.push(row); continue; }
+      const recipe = tools.get(s.pn);
+      if (recipe && !valid(recipe)) {
+        if (s.output != null) write(row,null,'');
+        continue;
+      }
+      if (s.choices.length > qty) s.choices.length = qty;
+      for (let n=0;n<qty;n++) {
+        const id = s.id + '/' + n;
+        const unit = {id,pn:s.pn,price:cents(s.price),choice:s.choices[n] || '',previousBatteries:s.previous?.[n]};
+        units.push(unit);
+        index.set(id,{row,n});
+        if (recipe) candidates.push({unit,recipe,serial:sn[n] || ''});
+      }
+    }
+    const wasActive = active;
+    active = candidates.length > 0 || specials.length > 0;
+    if (!active) {
+      for (const row of placeholders) clearMobileRow(row.i);
+      if (wasActive || lines.some(r => r.s.output != null)) {
+        for (const row of lines) if (!row.s.virtual && !row.s.manual && row.s.output != null) {
+          write(row,null,'');
+          delete row.s.output;
+        }
+        refreshBulkPricing();
+        schedulePackageRefresh();
+      }
+      questions = [];
+      window.MPESetPicker?.render({items:[], scanCount:0, lastScan:'', onChoice:answer});
+      return;
+    }
+    const otherTools = Math.max(0, qualifyingBatteryToolCount() - candidates.length);
+    const reserved = new Map();
+    const protectedChargers = specials.length && candidates.length
+      ? new Set(solve({units,price,bulk,otherTools}).groups.map(g => g.charger)) : new Set();
+    for (const row of specials) {
+      const chargers = units.filter(u => u.pn === specialCharger && !reserved.has(u.id) && !protectedChargers.has(u.id)).slice(0,row.qty);
+      for (const u of chargers) reserved.set(u.id,row);
+    }
+    const plan = solve({units:units.filter(u => !reserved.has(u.id)),price,bulk,otherTools});
+    // Split only a line that would otherwise mix included and paid units, or
+    // put serials belonging to two different sets under one heading.
+    const allocation = new Map();
+    for (const [id,row] of reserved) allocation.set(id,row.s.id);
+    for (const group of plan.groups) {
+      allocation.set(group.tool,group.tool);
+      for (const id of [...group.batteries,group.charger]) if (id) allocation.set(id,group.tool);
+    }
+    let split = false;
+    for (const row of lines) {
+      const {s,qty,sn,i} = row;
+      if (qty <= 1 || !Number.isInteger(qty) || qty > 999 || s.special || s.manual || s.virtual) continue;
+      const kinds = new Set(Array.from({length:qty},(_,n) => allocation.get(s.id + '/' + n)));
+      if (kinds.size < 2) continue;
+      const p = part(s.pn);
+      if (!p) continue;
+      const scanned = row.el.closest('tr').dataset.scanOrigin;
+      const after = nextRowIndex(i);
+      byId('qty-' + i).value = 1;
+      updateSubtotal(i);
+      updateSNFields(i);
+      for (let n = 1; n < qty; n++) {
+        const j = firstOpenScanRow();
+        ensureScannerMobileRow(j);
+        applyMobilePart(j,p,{skipFocus:true});
+        const copy = byId('price-' + j);
+        copy._set.choices = [s.choices[n] || ''];
+        if (scanned) copy.closest('tr').dataset.scanOrigin = scanned;
+        if (sn[n]) fillRowSerial(j,sn[n]);
+        addEmptyRowAfterScan(j);
+        if (after != null && j !== after) moveRow(j,after);
+      }
+      s.choices = s.choices.slice(0,1);
+      split = true;
+    }
+    if (split) return reconcile();
+    const assigned = new Map(), previews = new Map();
+    function expect(pn, owner) {
+      const at = placeholders.findIndex(x => x.s.pn === pn && x.s.virtual === owner);
+      if (at >= 0) return placeholders.splice(at,1)[0];
+      const i = firstOpenScanRow();
+      ensureScannerMobileRow(i);
+      applyMobilePart(i,part(pn),{skipFocus:true});
+      addEmptyRowAfterScan(i);
+      const el = byId('price-' + i);
+      el._set.virtual = owner;
+      return {i,el,s:el._set,qty:1,sn:[]};
+    }
+    // Canonical row order drives the register, History, and both print layouts.
+    // A scan number stays attached to its input when moved with its serial row.
+    const children = new Map();
+    function include(parent,row) {
+      if (!children.has(parent)) children.set(parent,new Set());
+      children.get(parent).add(row.i);
+      write(row,0,'',true);
+    }
+    for (const row of specials) {
+      write(row,price(specialPN) * row.qty,'AL 101 special');
+      const paid = [...reserved].filter(([,v]) => v === row);
+      for (const [id] of paid) include(row.i,index.get(id).row);
+      for (let n=paid.length;n<row.qty;n++) include(row.i,expect(specialCharger,row.s.id));
+    }
+    for (const group of plan.groups) {
+      const r = group.recipe, {row:parent,n:slot} = index.get(group.tool);
+      assigned.set(group.tool,group);
+      parent.s.previous ||= [];
+      parent.s.previous[slot] = group.batteries.map(id => index.get(id).row.s.pn);
+      for (const id of group.batteries) include(parent.i,index.get(id).row);
+      for (let n=group.batteries.length;n<r.count;n++) include(parent.i,expect(r.battery,group.tool));
+      include(parent.i,group.charger ? index.get(group.charger).row : expect(r.charger,group.tool));
+    }
+    for (const row of placeholders) clearMobileRow(row.i);
+    for (const [parent,list] of children) {
+      let previous = parent;
+      for (const child of list) {
+        const next = nextRowIndex(previous);
+        if (next !== child) moveRow(child,next);
+        previous = child;
+      }
+    }
+    const sums = new Map();
+    for (const u of units) {
+      const {row} = index.get(u.id);
+      if (allocation.has(u.id) && !assigned.has(u.id)) continue;
+      sums.set(row,(sums.get(row) || 0) + plan.prices[u.id]);
+    }
+    for (const [row,total] of sums) {
+      row.s.grouped = children.has(row.i);
+      write(row,total,row.s.grouped ? 'Set' : '');
+    }
+    const resolved = new Set(plan.resolved || []);
+    questions = candidates.map(({unit:u,recipe:r,serial}) => {
+      const group = assigned.get(u.id);
+      const missing = group && _docType !== 'quote' &&
+        (group.batteries.length < r.count || group.batteries.some(id => {
+          const {row,n} = index.get(id);
+          return !row.sn[n];
+        }));
+      const battery = ap.has(r.battery) ? 'AP 300 S or AP 30.1' : r.batteryName;
+      if (!previews.has(u.pn)) {
+        const preview = solve({units:[{...u, choice:'yes'}], price, bulk});
+        previews.set(u.pn, preview.total);
+      }
+      return {id:u.id,name:r.name,serial,confirmation:group && !missing && _docType !== 'quote' ?
+        (r.count === 1 ? 'Battery scanned' : 'Batteries scanned') : '',
+        contents:(r.count > 1 ? r.count + ' batteries' : 'Battery') + ' (' + battery + ') + ' + r.chargerName + ' charger',
+        unitPrice:u.price/100,setPrice:previews.get(u.pn)/100,
+        status:group ? 'set' : u.choice === 'no' || resolved.has(u.id) ? 'unit' : 'pending',
+        missing:missing ? 'Scan ' + battery + ' battery' : ''};
+    });
+    const last = byId('price-' + latestScannedSaleRow)?._set?.desc ||
+      byId('desc-' + latestScannedSaleRow)?.textContent || '';
+    const scanCount = rowOrder().reduce((sum,i) => sum + (rowIsEmpty(i) || byId('price-' + i)?._set?.virtual ? 0 : Number(byId('qty-' + i).value)||1),0);
+    window.MPESetPicker?.render({items:questions,scanCount,lastScan:last,onChoice:answer});
+  }
+  function blocked() {
+    if (!active || _embeddedEdit || _docType === 'internal') return false;
+    const pending = questions.some(q => q.status === 'pending');
+    if (pending) window.MPESetPicker?.showPending();
+    return pending;
+  }
+  return {bind,reset,restore,snapshot,refresh,markManual,blocked,direct,charger,claim,
+    get tracking(){return tracking;}, eligible:pn => tools.has(pn) || kits.has(pn) || batteries.has(pn) || chargers.has(pn),
+    get active(){return active;}, get questions(){return questions;},
+    set loading(value){loading = value;},
+    hasTool:pn => tools.has(pn), isComponent:pn => batteries.has(pn) || chargers.has(pn)};
+})();

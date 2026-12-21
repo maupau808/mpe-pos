@@ -193,7 +193,7 @@
         cur._raw.push(r);
         // O, P: original Ea. and the amount off each unit, written only for a discounted line.
         const off = money(r[15]);
-        cur.items.push({ pn: s(r[8]), desc: s(r[9]), qty: s(r[10]), ea: money(r[11]), sub: money(r[12]),
+        cur.items.push({ pn: s(r[8]), desc: s(r[9]).replace(/^↳ /, ' ↳ '), qty: s(r[10]), ea: money(r[11]), sub: money(r[12]),
           serials: s(r[13]).split(',').map(x => x.trim().toUpperCase()).filter(Boolean),
           ...(s(r[13]) !== s(r[13]).toUpperCase() ? { serialsSaved: s(r[13]).split(',').map(x => x.trim()).filter(Boolean) } : {}), // typed in lower case: Edit must rebuild the saved row exactly
           origEa: off > 0 ? money(r[14]) : 0, off: off > 0 ? off : 0,

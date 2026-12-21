@@ -3201,7 +3201,7 @@ function saveNewItemDetails() {
   showHero({
     flag: true,
     make: entry.make,
-    desc: itemName || 'New item saved for Bridge',
+    desc: entry.desc || 'New item saved for Bridge',
     meta: [`UPC ${entry.code}`, entry.priceNote ? `Price note ${entry.priceNote}` : ''].filter(Boolean).join(' · ')
   });
   toast('New-item details saved');

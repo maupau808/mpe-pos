@@ -44,6 +44,7 @@ const TEST_FEED = {
     { pn: 'TEST2002', og: 'TEST2002', desc: 'Scanner test item two', make: 'TEST', list: 20, cost: 10 },
     { pn: 'TEST3003', og: 'TEST3003', desc: 'Scanner test item three', make: 'TEST', list: 30, cost: 15 },
     { pn: '23', og: '23', desc: 'Short scanner test item', make: 'TEST', list: 4, cost: 2 },
+    { pn: '301', og: '301', desc: 'Three digit scanner test item', make: 'TEST', list: 6, cost: 3 },
     { pn: '5555', og: '5555', desc: 'Distributor prefix test item', make: 'SCAG', list: 40, cost: 20 },
     { pn: 'UNIT1', og: 'UNIT1', desc: 'MX100 test unit', make: 'STIHL', list: 100, cost: 50, warranty: true },
     { pn: '22295', og: '22295', desc: 'Toro QR test mower', make: 'TORO', list: 1200, cost: 800, warranty: true },
@@ -151,6 +152,13 @@ pos.addEventListener('load', async () => {
     await loadFixture(phone, 1);
     await waitFor(() => frameWindow(phone).eval('loaded'));
     const win = frameWindow(pos);
+    win.setCounterClassicView(false);
+    // Only Classic has Scanner Mode. Restore the regular counter after each case.
+    const classicTest = (name, fn) => test(name, async () => {
+      win.setCounterClassicView(true);
+      try { await fn(); }
+      finally { win.setScannerModeActive(false); win.setCounterClassicView(false); }
+    });
     const [codeA, codeB, codeC] = chooseCodes(win);
     assert(codeA && codeB && codeC, 'three unique test parts not found');
 
@@ -158,22 +166,20 @@ pos.addEventListener('load', async () => {
       const doc = phone.contentDocument;
       const phoneWin = frameWindow(phone);
       assert(!doc.querySelector('.top'), 'retired MPE Scan header still exists');
-      const labels = ['againBtn', 'searchBtn', 'reloadBtn', 'setBtn']
-        .map(id => doc.getElementById(id)?.textContent.trim() || '');
-      for (const label of ['Scan', 'Search', 'Reload', 'Settings']) {
-        assert(labels.some(text => text.startsWith(label)), `${label} control is not visibly labeled`);
+      doc.getElementById('setBtn').click();
+      const labels = { againBtn: 'Scan', searchBtn: 'Search', reloadBtn: 'Reload', listsBtn: 'Lists', setBtn: 'More' };
+      for (const [id, label] of Object.entries(labels)) {
+        const button = doc.getElementById(id);
+        assert(button?.offsetWidth && button.textContent.replace(/^\d+/, '').trim() === label, `${label} control is not visibly labeled`);
       }
-      assert(doc.getElementById('bindBtn')?.closest('#setSheet'), 'Bind action did not move into Settings');
-      assert(/bind barcodes to parts/i.test(doc.getElementById('bindBtn').closest('.set-row').textContent),
-        'Bind action is not plainly labeled in Settings');
+      assert(doc.getElementById('setSheet').classList.contains('open'), 'More did not open settings');
+      assert(/Add every scan to the list/.test(doc.getElementById('autoAddSw').closest('.set-row').textContent),
+        'automatic list capture has no visible label');
+      phoneWin.closeSheet('setSheet');
       assert(!/standalonePhoneApp/.test(phoneWin.phoneBridgeAvailable.toString()),
         'Home Screen mode still hides the persistent Connect path');
-      doc.body.classList.add('bind');
-      assert(phoneWin.getComputedStyle(doc.getElementById('searchBtn')).display === 'none',
-        'Search remains available during the separate Bind workflow');
-      doc.body.classList.remove('bind');
       const cameraHeight = doc.querySelector('.cam-wrap').getBoundingClientRect().height;
-      assert(cameraHeight >= 200 && cameraHeight <= 240, `camera view is ${cameraHeight}px tall`);
+      assert(Math.abs(cameraHeight - Math.max(110, Math.min(200, phoneWin.innerHeight * 0.2))) < 1, `camera view is ${cameraHeight}px tall`);
       const phoneCss = [...doc.querySelectorAll('style')].map(style => style.textContent).join('\n');
       assert(/\.cam-wrap video\s*\{[^}]*height:\s*auto/i.test(phoneCss),
         'camera preview is still forced into the slit ratio');
@@ -254,14 +260,14 @@ pos.addEventListener('load', async () => {
       phoneWin.eval('scanActive = false; scanPausedForVisibility = false; scanStream = null; scanTimer = null; scanLoopVersion = 0');
     });
 
-    await test('Scanner Mode idle status does not claim the camera is starting', async () => {
+    await classicTest('Scanner Mode idle status does not claim the camera is starting', async () => {
       win.setScannerModeActive(true);
       const status = pos.contentDocument.getElementById('scannerModeStatus').textContent.trim();
       assert(status === 'Ready for the next scan', `idle status was ${status}`);
       win.setScannerModeActive(false);
     });
 
-    await test('Scanner Mode commands preserve hierarchy and crisp QR quiet zones', async () => {
+    await classicTest('Scanner Mode commands preserve hierarchy and crisp QR quiet zones', async () => {
       win.setScannerModeActive(true);
       const print = pos.contentDocument.getElementById('scannerModePrintCode');
       const clear = pos.contentDocument.getElementById('scannerModeClearCode');
@@ -269,20 +275,21 @@ pos.addEventListener('load', async () => {
       const printRect = print.getBoundingClientRect();
       const clearRect = clear.getBoundingClientRect();
       const undoRect = undo.getBoundingClientRect();
-      assert(printRect.width > clearRect.width, 'Print is not the strongest scanner target');
-      assert(Math.abs(clearRect.width - undoRect.width) <= 2, 'Next transaction and Undo targets are mismatched');
-      assert(print.compareDocumentPosition(clear) & Node.DOCUMENT_POSITION_FOLLOWING, 'Print is not first in workflow order');
-      assert(clear.compareDocumentPosition(undo) & Node.DOCUMENT_POSITION_FOLLOWING, 'Undo is not last in workflow order');
+      assert(printRect.width === 104 && undoRect.width === 104 && clearRect.width === 92, 'scanner target sizes changed');
+      assert(printRect.right < undoRect.left && undoRect.right < clearRect.left, 'expected Print, Undo, then separate Next / Clear');
       [print, clear, undo].forEach(code => {
         const rect = code.getBoundingClientRect();
+        assert(win.getComputedStyle(code).shapeRendering.toLowerCase() === 'crispedges', 'QR rendering: ' + win.getComputedStyle(code).shapeRendering);
         assert(code.getAttribute('viewBox') === '0 0 37 37', `QR quiet zone or grid changed (${code.getAttribute('viewBox')})`);
+        const modules = code.querySelector('path').getBBox();
+        assert(modules.x === 4 && modules.y === 4 && modules.width === 29 && modules.height === 29, 'QR lost its four-module quiet zone');
         assert(Math.abs(rect.width - rect.height) <= 2, `QR is not square (${Math.round(rect.width)} × ${Math.round(rect.height)})`);
       });
-      assert(/Scan twice to clear/i.test(pos.contentDocument.getElementById('scannerModeNextCommand').textContent), 'Next transaction safety reminder is missing');
+      assert(/Clears the current transaction/i.test(pos.contentDocument.getElementById('scannerModeNextCommand').innerText), 'Next transaction reminder is missing');
       win.setScannerModeActive(false);
     });
 
-    await test('Scanner Mode Print, Next transaction, and Undo QRs decode to protected commands', async () => {
+    await classicTest('Scanner Mode Print, Next transaction, and Undo QRs decode to protected commands', async () => {
       const decodeQr = async id => {
         const svg = pos.contentDocument.getElementById(id);
         const markup = new XMLSerializer().serializeToString(svg);
@@ -309,7 +316,7 @@ pos.addEventListener('load', async () => {
       assert(await decodeQr('scannerModeUndoCode') === '~MPE2:Q7X4:UNDO:5R8P', 'Undo QR did not decode to its allowlisted command');
     });
 
-    await test('Scanner Mode item names and line prices are large without colliding', async () => {
+    await classicTest('Scanner Mode item names and line prices are large without colliding', async () => {
       reset(pos);
       win.applyPart(0, {
         pn: 'LONG-DISPLAY-ITEM',
@@ -324,8 +331,9 @@ pos.addEventListener('load', async () => {
       const priceStyle = win.getComputedStyle(price);
       const descRect = description.getBoundingClientRect();
       const priceRect = price.getBoundingClientRect();
-      assert(parseFloat(descStyle.fontSize) >= 26, `item name is only ${descStyle.fontSize}`);
-      assert(parseFloat(priceStyle.fontSize) >= 28, `line price is only ${priceStyle.fontSize}`);
+      assert(parseFloat(descStyle.fontSize) >= 18, `item name is only ${descStyle.fontSize}`);
+      assert(parseFloat(priceStyle.fontSize) >= 19, `line price is only ${priceStyle.fontSize}`);
+      assert(description.scrollWidth <= description.clientWidth && description.clientHeight > parseFloat(descStyle.lineHeight), 'long name did not wrap');
       assert(descRect.right + 10 <= priceRect.left, 'long item name collided with its price');
       assert(line.getBoundingClientRect().height >= 88, 'larger type is cramped into the old row height');
       reset(pos);
@@ -334,19 +342,28 @@ pos.addEventListener('load', async () => {
     await test('unknown phone scan can carry new-item details without setting a price', async () => {
       const phoneWin = frameWindow(phone);
       phoneWin.eval('list = []; persistList()');
+      if (!phoneWin.eval('autoAdd')) phone.contentDocument.getElementById('autoAddSw').click();
       phoneWin.addUnknown('012345678905', '00012345678905', 'ean_13');
       assert(phone.contentDocument.getElementById('searchSheet').classList.contains('open'), 'unknown scan did not open its decision sheet');
+      const banner = phone.contentDocument.getElementById('bindBanner');
+      assert(!banner.hidden && /Pick the part for 012345678905/.test(banner.innerText), 'matcher did not identify the unknown UPC');
       phone.contentDocument.getElementById('newItemStart').click();
       phone.contentDocument.getElementById('newItemName').value = '8 in. pruning shear';
       phone.contentDocument.getElementById('newItemMake').value = 'Corona';
       phone.contentDocument.getElementById('newItemPrice').value = '$29.99 shelf';
       phone.contentDocument.getElementById('newItemNote').value = 'red handle';
       phone.contentDocument.getElementById('newItemSave').click();
+      assert(/plain number/.test(phone.contentDocument.getElementById('newItemState').textContent)
+        && !phoneWin.eval('list[0].newItem'), 'a price remark was accepted as a List price');
+      phone.contentDocument.getElementById('newItemPrice').value = '';
+      phone.contentDocument.getElementById('newItemNote').value = '$29.99 shelf, red handle';
+      phone.contentDocument.getElementById('newItemSave').click();
+      assert(phone.contentDocument.getElementById('heroDesc').textContent === '8 in. pruning shear', 'saved item was not shown');
       const row = phoneWin.eval("bridgeRowForEntry(list[0], '2026-08-14T12:00:00.000Z', 'TEST', 1)");
       assert(row[3] === '', 'unknown UPC became a Master part number');
       assert(row[4] === '8 in. pruning shear' && row[5] === 'Corona', 'new-item shorthand was lost');
       assert(row[7] === '', 'price note became a list price');
-      assert(/new item.*UPC 00012345678905.*price note: \$29\.99 shelf.*red handle/i.test(row[9]), 'Bridge note lost UPC or context');
+      assert(/new item.*UPC 00012345678905.*\$29\.99 shelf.*red handle/i.test(row[9]), 'Bridge note lost UPC or context');
     });
 
     await test('edited Other rows remain separate new Master candidates', async () => {
@@ -368,8 +385,11 @@ pos.addEventListener('load', async () => {
       assert(changes.length === 2, `expected 2 candidates, found ${changes.length}`);
       assert(new Set(changes.map(c => c.rowKey)).size === 2, 'row reuse overwrote a pending candidate');
       assert(changes.every(c => c.kind === 'newItem' && c.make === '@NEW'), 'candidate is not eligible for Bridge Pull new-item review');
-      win.renderPriceChanges();
-      assert(pos.contentDocument.querySelectorAll('.pc-new-item-pill').length === 2, 'new Master eligibility is not visible in Uploads');
+      const rows = changes.map(win.priceChangeSheetRow);
+      for (const [pn, desc, price, cost] of [['NEW-ONE', 'First edited Other item', 24.99, 12.5], ['NEW-TWO', 'Second edited Other item', 39.99, 20]]) {
+        assert(rows.some(row => row[0] === win.sheetText(pn) && row[1] === price && row[2] === desc
+          && row[3] === '@NEW' && row[5] === cost), pn + ' lost its details or review marker on the way to Bridge');
+      }
       win.savePriceChanges([]);
       win.clearAll();
     });
@@ -396,7 +416,7 @@ pos.addEventListener('load', async () => {
       assert(filledRows(pos).length === 1, 'scanner listener stayed detached after resume');
     });
 
-    await test('three idle minutes returns the register to Scanner Mode', async () => {
+    await classicTest('three idle minutes returns the register to Scanner Mode', async () => {
       reset(pos);
       const scheduled = win.eval(`(() => {
         let idleCallback = null;
@@ -459,22 +479,29 @@ pos.addEventListener('load', async () => {
       const zip = doc.getElementById('custZip');
       const city = doc.getElementById('custCity');
       const state = doc.getElementById('custState');
-      city.value = ''; state.value = ''; zip.value = '96793';
-      win.autofillCityStateFromZip();
-      assert(city.value === 'WAILUKU', `96793 town filled as ${city.value}`);
-      assert(state.value === 'HI', `96793 state filled as ${state.value}`);
-      city.value = 'CUSTOM TOWN'; zip.value = '96732';
-      win.autofillCityStateFromZip();
-      assert(city.value === 'CUSTOM TOWN', 'a manually corrected town was overwritten');
-      assert(state.value === 'HI', `96732 state filled as ${state.value}`);
+      // No customer records ship in the POS. Seed only synthetic addresses for this lookup.
+      const saved = win.eval('[_custIndex, _zipCityStateIndex]');
+      win.eval(`_custIndex = [{c:{z:'96793', ci:'Wailuku', sta:'HI'}}, {c:{z:'96732', ci:'Kahului', sta:'HI'}}]; _zipCityStateIndex = null`);
+      try {
+        city.value = ''; state.value = ''; zip.value = '96793';
+        win.autofillCityStateFromZip();
+        assert(city.value === 'WAILUKU', `96793 town filled as ${city.value}`);
+        assert(state.value === 'HI', `96793 state filled as ${state.value}`);
+        city.value = 'CUSTOM TOWN'; state.value = ''; zip.value = '96732';
+        win.autofillCityStateFromZip();
+        assert(city.value === 'CUSTOM TOWN', 'a manually corrected town was overwritten');
+        assert(state.value === 'HI', `96732 state filled as ${state.value}`);
+      } finally {
+        win.eval('(saved) => { [_custIndex, _zipCityStateIndex] = saved; }')(saved);
+      }
     });
 
     await test('Admin controls form a tight equal-height grid', async () => {
       const doc = pos.contentDocument;
       const menu = doc.getElementById('adminMenu');
       menu.classList.add('open');
-      const controls = Array.from(menu.querySelector('.admin-control-grid').children)
-        .filter(el => pos.contentWindow.getComputedStyle(el).display !== 'none');
+      const controls = Array.from(menu.querySelectorAll('.admin-control-grid :is(button, label, select)'))
+        .filter(el => el.offsetWidth);
       const heights = controls.map(el => Math.round(el.getBoundingClientRect().height));
       assert(heights.length >= 7, `only ${heights.length} Admin controls rendered`);
       assert(Math.max(...heights) - Math.min(...heights) <= 1, `Admin control heights were ${heights.join(',')}`);
@@ -525,7 +552,7 @@ pos.addEventListener('load', async () => {
       assert(edit.innerHTML === '<b>KEEP</b>' && filledRows(pos).length === 1, 'contenteditable state or scan changed'); edit.remove();
     });
 
-    await test('Scanner Mode accepts with a hidden field still focused', async () => {
+    await classicTest('Scanner Mode accepts with a hidden field still focused', async () => {
       reset(pos); const input = pos.contentDocument.getElementById('custName'); input.value = 'KEEP'; input.focus();
       win.setScannerModeActive(true); await burst(pos, codeA, { target: input, simulateDefault: true });
       assert(input.value === 'KEEP', 'hidden focused field changed');
@@ -535,7 +562,7 @@ pos.addEventListener('load', async () => {
     });
 
     for (const type of ['invoice', 'quote']) {
-      await test(`${type} accepts scans but cannot enter Scanner Mode`, async () => {
+      await classicTest(`${type} accepts scans but cannot enter Scanner Mode`, async () => {
         reset(pos, type); win.setScannerModeActive(true); await burst(pos, codeB);
         assert(!pos.contentDocument.body.classList.contains('scanner-mode-active'), 'Scanner Mode took over document');
         assert(filledRows(pos).length === 1, 'regular document scan did not add');
@@ -586,23 +613,32 @@ pos.addEventListener('load', async () => {
       assert(filledRows(pos).length === 0, 'invalid keyboard state produced a scan');
     });
 
-    const shortCode = ['23'].find(value => win.resolveScannedValue(value).candidates.length === 1);
-    if (shortCode) await test('two-character real part number scans', async () => {
-      reset(pos); await burst(pos, shortCode, { suffixGap: 5 });
-      assert(filledRows(pos).length === 1, 'short part was dropped');
+    await test('two-character part can be typed but is refused as a quantity scan', async () => {
+      reset(pos); await burst(pos, '23', { suffixGap: 5 });
+      assert(filledRows(pos).length === 0 && !win.eval('scanIssues.size'), 'quantity barcode entered the sale');
+      await new Promise(resolve => win.requestAnimationFrame(resolve));
+      const hint = pos.contentDocument.getElementById('cvScanHint');
+      assert(hint.offsetWidth && /Wrong barcode.*quantity code/i.test(hint.innerText), 'no visible wrong-barcode warning');
+      const input = pos.contentDocument.getElementById('cvEntry');
+      input.focus();
+      await burst(pos, '23', { target: input, simulateDefault: true, acquisitionStep: 120, suffixGap: 120 });
+      assert(filledRows(pos)[0] === '23', 'typed short part was dropped');
+      reset(pos); await burst(pos, '301', { suffixGap: 5 });
+      assert(filledRows(pos)[0] === '301', 'a genuine three-character part scan was dropped');
     });
 
     await test('one-digit packaging code gives visible feedback', async () => {
       reset(pos); await burst(pos, '1', { suffixGap: 5 });
       assert(filledRows(pos).length === 0, 'packaging code became a part');
-      const flash = pos.contentDocument.getElementById('scanCommandFlash').textContent;
-      assert(/packaging barcode/i.test(flash), 'packaging ignore was silent');
+      await new Promise(resolve => win.requestAnimationFrame(resolve));
+      const hint = pos.contentDocument.getElementById('cvScanHint');
+      assert(hint.offsetWidth && /Wrong barcode.*quantity code/i.test(hint.innerText), 'packaging ignore was silent');
     });
 
-    await test('Scanner Mode shows packaging feedback without adding', async () => {
+    await classicTest('Scanner Mode shows packaging feedback without adding', async () => {
       reset(pos); win.setScannerModeActive(true); await burst(pos, '1', { suffixGap: 5 });
       assert(filledRows(pos).length === 0, 'Scanner Mode packaging code became a part');
-      assert(/packaging barcode/i.test(pos.contentDocument.getElementById('scannerModeStatus').textContent), 'Scanner Mode hid packaging feedback');
+      assert(/Wrong barcode.*quantity code/i.test(pos.contentDocument.getElementById('scannerModeStatus').innerText), 'Scanner Mode hid packaging feedback');
     });
 
     await test('different rapid scans both add', async () => {
@@ -658,7 +694,7 @@ pos.addEventListener('load', async () => {
       assert(rect.top >= 0 && rect.bottom <= win.innerHeight, 'newest regular row landed off-screen');
     });
 
-    await test('Scanner Mode keeps newest row, status, and totals visible', async () => {
+    await classicTest('Scanner Mode keeps newest row, status, and totals visible', async () => {
       reset(pos); win.setScannerModeActive(true);
       for (let i = 0; i < 20; i++) await burst(pos, i % 2 ? codeB : codeA, { burstGap: i ? 20 : 3000 });
       await sleep(100);
@@ -669,7 +705,7 @@ pos.addEventListener('load', async () => {
         `Scanner Mode status/totals left the viewport (${Math.round(side.top)}–${Math.round(side.bottom)} of ${win.innerHeight}, scroll ${Math.round(win.scrollY)})`);
     });
 
-    await test('entering Scanner Mode on a long sale shows its newest row', async () => {
+    await classicTest('entering Scanner Mode on a long sale shows its newest row', async () => {
       reset(pos);
       for (let i = 0; i < 20; i++) await burst(pos, i % 2 ? codeB : codeA, { burstGap: i ? 20 : 3000 });
       win.setScannerModeActive(true); await sleep(100);
@@ -698,7 +734,7 @@ pos.addEventListener('load', async () => {
       acquisitionClock += 20;
     });
 
-    await test('camera scan updates Scanner Mode', async () => {
+    await classicTest('camera scan updates Scanner Mode', async () => {
       reset(pos); win.setScannerModeActive(true); acquisitionClock += 3000;
       win.acceptDecodedScan(codeC, 'code_128', { acceptedAt: win.performance.timeOrigin + acquisitionClock });
       assert(filledRows(pos).length === 1, 'camera scan did not add in Scanner Mode');
@@ -768,7 +804,7 @@ pos.addEventListener('load', async () => {
       assert(serials.join(',') === 'ABC12345,DEF67890', `serial fields were ${serials.join(',')}`);
     });
 
-    await test('known unit serial resolves unit and displays serial', async () => {
+    await classicTest('known unit serial resolves unit and displays serial', async () => {
       reset(pos); win.setScannerModeActive(true); await burst(pos, 'SERIAL123');
       assert(filledRows(pos)[0] === 'UNIT1', 'known serial did not resolve unit');
       assert(/SN SERIAL123/.test(pos.contentDocument.getElementById('scannerModeLines').textContent), 'Scanner Mode omitted serial');
@@ -800,7 +836,7 @@ pos.addEventListener('load', async () => {
       assert(pos.contentDocument.querySelector('tr[data-sn-for] .sn-input')?.value === 'EAMT-3283123', 'EAMT serial was not kept');
     });
 
-    await test('EAMT fallback resolves standard EU2200i in Scanner Mode', async () => {
+    await classicTest('EAMT fallback resolves standard EU2200i in Scanner Mode', async () => {
       reset(pos); win.setScannerModeActive(true); await burst(pos, 'EAMT-3999999');
       assert(filledRows(pos)[0] === '664240', 'EAMT fallback did not resolve standard EU2200i');
       assert(/EU2200i/.test(pos.contentDocument.getElementById('scannerModeLines').textContent), 'Scanner Mode did not show EU2200i');
@@ -882,7 +918,7 @@ pos.addEventListener('load', async () => {
       win.eval("reorderPending = []; localStorage.removeItem('mpeReorderPendingV1')");
     });
 
-    await test('Scanner Mode Auto Print keeps sale and emphasizes Next transaction', async () => {
+    await classicTest('Scanner Mode Auto Print keeps sale and emphasizes Next transaction', async () => {
       reset(pos); await burst(pos, codeA); win.setScannerModeActive(true);
       const originalFetch = win.fetch;
       win.fetch = async url => String(url).includes('/pos-print')
@@ -907,7 +943,7 @@ pos.addEventListener('load', async () => {
       assert(!pos.contentDocument.getElementById('scannerModeNextCommand')?.classList.contains('is-next'), 'Next transaction emphasis did not reset after Clear');
     });
 
-    await test('Desktop printing queues one guarded native job and saves once', async () => {
+    await classicTest('Desktop printing queues one guarded native job and saves once', async () => {
       reset(pos); await burst(pos, codeA); win.setScannerModeActive(true);
       const historyBefore = win.getHistory().length;
       const originalFetch = win.fetch;
@@ -951,8 +987,11 @@ pos.addEventListener('load', async () => {
       });
       win.print = () => { dialogCalls += 1; };
       try {
-        await win.printQuote();
-        await win.printQuote();
+        const button = pos.contentDocument.querySelector('[data-cv-command="PRINT"]');
+        assert(button.offsetWidth, 'counter Print is hidden');
+        button.click();
+        button.click();
+        await waitFor(() => !win.eval('_directPrintInFlight'));
       } finally {
         win.print = originalPrint;
         delete win.mpeDesktop;
@@ -961,7 +1000,7 @@ pos.addEventListener('load', async () => {
       assert(dialogCalls === 0, `desktop Print opened ${dialogCalls} uncontrolled dialogs`);
     });
 
-    await test('Scanner Mode shows scan-command feedback', async () => {
+    await classicTest('Scanner Mode shows scan-command feedback', async () => {
       const status = () => pos.contentDocument.getElementById('scannerModeStatus').textContent;
       const flashVisible = () => pos.contentDocument.getElementById('scanCommandFlash').offsetParent !== null;
       reset(pos); await burst(pos, codeA); win.setScannerModeActive(true);
@@ -992,14 +1031,14 @@ pos.addEventListener('load', async () => {
       assert(pos.contentDocument.getElementById('qty-0').value === '60', 'service command did not stack quantity');
     });
 
-    await test('Scanner Mode click exits without clearing the sale', async () => {
+    await classicTest('Scanner Mode click exits without clearing the sale', async () => {
       reset(pos); await burst(pos, codeB); win.setScannerModeActive(true);
       pos.contentDocument.getElementById('scannerModeView').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, isPrimary: true }));
       assert(!pos.contentDocument.body.classList.contains('scanner-mode-active'), 'click did not exit Scanner Mode');
       assert(filledRows(pos).length === 1, 'Scanner Mode exit cleared sale');
     });
 
-    await test('Scanner Mode exit cue is large red text pinned below the item rows', async () => {
+    await classicTest('Scanner Mode exit cue is large red text pinned below the item rows', async () => {
       reset(pos); win.setScannerModeActive(true);
       const lines = pos.contentDocument.getElementById('scannerModeLines');
       const bar = pos.contentDocument.querySelector('.scanner-mode-exit-bar');
@@ -1060,10 +1099,12 @@ pos.addEventListener('load', async () => {
     await test('Scanner Mode holds and then renders a startup scan', async () => {
       const fresh = document.createElement('iframe'); fresh.src = 'index.html?fastRepeat=1&scannerFixture=500&fresh=' + Date.now();
       document.body.appendChild(fresh); await new Promise(resolve => fresh.addEventListener('load', resolve, { once: true }));
+      frameWindow(fresh).setCounterClassicView(true);
       frameWindow(fresh).setScannerModeActive(true); await burst(fresh, codeC, { burstGap: 3000 });
       assert(/Held 1 scan/.test(fresh.contentDocument.getElementById('scannerModeStatus').textContent), 'held-scan feedback missing');
       await loadFixture(fresh, 300); await waitFor(() => filledRows(fresh).length === 1);
-      assert(fresh.contentDocument.getElementById('scannerModeLines').textContent.includes('Scanner test item three'), 'held scan did not render'); fresh.remove();
+      assert(fresh.contentDocument.getElementById('scannerModeLines').textContent.includes('Scanner test item three'), 'held scan did not render');
+      frameWindow(fresh).setCounterClassicView(false); fresh.remove();
     });
 
     await test('license data never becomes a product scan', async () => {

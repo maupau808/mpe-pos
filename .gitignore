@@ -40,3 +40,7 @@
 !test_ledger_refusal_messages.cjs
 !document-template.html
 !test_ledger_document_print.cjs
+!battery-sets.js
+!set-picker.js
+!set-recovery.js
+!battery-cart.js

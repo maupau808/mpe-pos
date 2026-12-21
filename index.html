@@ -1004,6 +1004,8 @@ body.embedded-edit #counterView .cv-kf>*{order:0!important}
 .cv-results button[data-cv-pick] strong{font-weight:400;color:#525d55;text-align:right}
 .cv-results button:hover,.cv-results button.active{background:#e8f2eb}
 body.dark .cv-results button[data-cv-pick] strong{color:#c9d3cc}
+#counterView .cv-included .cv-description {font-size:17px;font-weight:500}
+#counterView .cv-included .cv-meta, #counterView .cv-included .cv-sn-overflow {padding-left:26px}
 </style>
 <script>/* The report tool lives on the Mac's Tools server (localhost:8765): the counter PCs have none, so they never ask for it. Ctrl+. also loads it if the server was restarting as the page opened. */
 (()=>{if(window.mpeDesktop&&!/Mac/.test(navigator.platform))return;const load=cb=>{const t=document.createElement('script');t.src='http://localhost:8765/bug-report.js';if(cb)t.onload=cb;document.head.appendChild(t);};load();
@@ -1379,11 +1381,15 @@ function mpeLoadLib(kind) {
   <script src="ledger-tab.js"></script>
   <script src="email-draft.js"></script>
   <script src="email-window.js"></script>
-  <script src="ledger-data.js?v=2026.12.18.8"></script>
-  <script src="ledger-host.js?v=2026.12.18.8"></script>
+  <script src="ledger-data.js?v=2026.12.20.1"></script>
+  <script src="ledger-host.js?v=2026.12.20.1"></script>
   <script src="document-renderer.js"></script>
   <script src="shop-settings.js"></script>
   <script src="print-relay.js"></script>
+  <script src="battery-sets.js?v=2026.12.20.1"></script>
+  <script src="set-picker.js?v=2026.12.20.1"></script>
+  <script src="set-recovery.js?v=2026.12.20.1"></script>
+  <script src="battery-cart.js?v=2026.12.20.1"></script>
 <script>
 // ─── CUSTOMER LIST (generated from QBO export by Playground/Archive/scripts_archive/build_customers.py) ─
 // Do not hand-edit between the markers; re-run the script to refresh.
@@ -1393,7 +1399,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.18.8';
+const POS_RELEASE = '2026.12.20.1';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -1557,6 +1563,7 @@ function newChargeExternalId() {
 }
 
 async function chargeCardOnTerminal() {
+  if (window.MPEBatteryCart?.blocked()) return false;
   if (editSessionRefuses()) return;
   if (_cardChargeInFlight || !cardTerminalAvailable()) return;
   const blank = saleBlankPrice();
@@ -3546,13 +3553,17 @@ function stihlUnitDataMatrix(rawValue) {
   if (fields.length < 4) return null;
   const [productCode, serialRaw, typeCode, model] = fields;
   if (!/^886661\d{6}$/.test(productCode) || !/^\d{7,12}$/.test(serialRaw)
-      || !/^M[A-Z0-9]{2,3}[-\d]/i.test(typeCode) || !/^[A-Z]{2,4}\s+\d/i.test(model)) return null;
+      || (!/^M[A-Z0-9]{2,3}[-\d]/i.test(typeCode) && !window.MPEBatteryCart?.eligible(normalizePN(typeCode))) || !/^[A-Z]{2,4}\s+\d/i.test(model)) return null;
   const serial = canonicalSerialNumber(serialRaw);
   const mappedPN = partCodeMap[canonicalScannedCode(productCode)] || '';
   let candidates = mappedPN ? exactScanParts(mappedPN) : exactScanParts(productCode);
   if (!candidates.length) candidates = exactScanParts(typeCode);
   if (!candidates.length) candidates = unitSerialCandidates(serial);
   if (!candidates.length) candidates = stihlUnitModelParts(model);
+  if (candidates.length > 1) {
+    const bare = candidates.filter(p => window.MPEBatteryCart?.hasTool(normalizePN(p.pn)));
+    if (bare.length === 1 && candidates.every(p => p === bare[0] || window.MPEBatteryCart.direct(p) === bare[0])) candidates = bare;
+  }
   return { productCode, serial, typeCode, model, mappedPN, candidates };
 }
 
@@ -3641,10 +3652,8 @@ function buildWarrantyModelMap() {
 // its serial field appears on the receipt. `label` is what prints beside that
 // serial on the warranty copy so the customer's registration is unambiguous.
 //
-// A package is only ever TYPED (Trevor, 2026-12-15); nothing pairs units into one
-// by itself. AP 300 S batteries are priced on their own line by the Sale Items
-// bulk rule (2 for $400). The PKGAP300* recipes stay only so saved receipts
-// still reload with every serial box.
+// Retain historical package layouts. New STIHL sets use physical sale rows
+// and the whole-sale comparison in battery-cart.js and battery-sets.js.
 const PKG_AP300S = '48504006586';   // AP 300 S Battery
 const PKG_AL301  = 'EA094305502';   // AL 301, 120 V Battery charger
 const PACKAGE_DEALS = [
@@ -3779,6 +3788,7 @@ function applyPackageDeals(latestSerial, latestRow) {
   finally { applyingPackageDeals = false; }
 }
 function regroupPackageDeals(latestSerial, latestRow) {
+  if (window.MPEBatteryCart?.active) { updateSummary(); return null; }
   const tracked = collectPackageRows();
   const list = packageListPrice(PKG_AL301);
   if (!tracked.length || list == null) return null;
@@ -3871,6 +3881,7 @@ function fillRowSerial(row, serial) {
   const pn = tbody.querySelector(`[data-row="${row}"].part-input`)?.dataset.partPn;
   input.value = serialForPart(serial, findPartByPn(pn));
   if (pendingUnitSerialRow === row) pendingUnitSerialRow = null;
+  if (window.MPEBatteryCart?.tracking) updateSummary();
   // Remember the unit, but do not re-group here — the callers announce the
   // result, and they need the deal name before they set the scan status.
   trackPackageUnit(row, input.value);
@@ -3914,6 +3925,8 @@ function appendSerialToMatchingUnitRow(part, serial) {
   }
   if (openRow !== null) targetRow = openRow;   // a line still missing a serial takes it before any line grows
   if (targetRow === null) return null;
+  if (!_embeddedEdit && openRow === null && (window.MPEBatteryCart?.hasTool(pn) ||
+      (window.MPEBatteryCart?.active && window.MPEBatteryCart.isComponent(pn)))) return null;
 
   let fields = Array.from(tbody.querySelectorAll(`tr[data-sn-for="${targetRow}"] .sn-input`));
   let field = fields.find(input => !input.value.trim());
@@ -3939,6 +3952,8 @@ function appendSerialToMatchingUnitRow(part, serial) {
 // tracked row so the cheapest-deal regrouping can still identify every unit.
 function appendScanToMatchingPartRow(part) {
   const pn = normalizePN(part?.pn);
+  if (!_embeddedEdit && (window.MPEBatteryCart?.hasTool(pn) ||
+      (window.MPEBatteryCart?.active && window.MPEBatteryCart.isComponent(pn)))) return null;
   if (!pn || packageComponentPNs().has(pn)) return null;
   for (let row = 0; row < NUM_ROWS; row++) {
     const input = tbody.querySelector(`[data-row="${row}"].part-input`);
@@ -4174,7 +4189,7 @@ function saveScanForReview(rawValue, format, candidates, options = {}) {
   ++scanStatusVersion;
   const awaiting = !candidates.length && !options.serial && !scanActive && !_embeddedEdit && !_scannerModeActive
     && document.body.classList.contains('counter-view');
-  if (awaiting) scanAwaitRow = row;
+  if (awaiting && !window.MPEBatteryCart?.tracking) scanAwaitRow = row;
   setScanStatus(options.serial
     ? `Serial ${options.serial} saved in row ${rowPos(row)} — choose the unit later`
     : awaiting ? `Row ${rowPos(row)}: unknown barcode — type the part or scan again`
@@ -4183,6 +4198,7 @@ function saveScanForReview(rawValue, format, candidates, options = {}) {
   updateScanButton();
   revealScannedResult(row);
   if (awaiting) showScanHint(SCAN_UNKNOWN_HINT, 'warn', row);
+  if (window.MPEBatteryCart?.tracking) updateSummary();
 }
 
 function focusScanIssue(row) {
@@ -4266,6 +4282,7 @@ function fillPendingSavedLines() {
   if (before !== null && _historyContentBaseline === before) _historyContentBaseline = historyContentFingerprint(captureOrder());
 }
 function flushPendingCatalogScans() {
+  if (loaded) window.MPESetRecovery?.ready();
   if (loaded) { try { fillPendingSavedLines(); } catch (error) { console.warn('[MPE] saved lines not completed:', error.message); } }
   if (!loaded || !pendingCatalogScans.length) return;
   const queued = pendingCatalogScans.splice(0);
@@ -4280,11 +4297,15 @@ function editScanKept(row) {
   flashScanCommand(message, 'warn');
 }
 function acceptDecodedScan(rawValue, format, options = {}) {
+  if (window.MPESetPicker?.scan(String(rawValue || '').trim(), format === 'hardware')) return;
   if (_nextTransactionBusy) { flashScanCommand('Saving the sale — scan again in a moment', 'warn'); return false; }
   try {
     return _acceptDecodedScan(rawValue, format, options);
   } finally {
-    if (loaded && !isScanCommand(String(rawValue || '').trim())) applyPackageDeals();
+    if (loaded && !isScanCommand(String(rawValue || '').trim())) {
+      applyPackageDeals();
+      if (window.MPEBatteryCart?.tracking && !window.MPEBatteryCart.active) window.MPESetRecovery?.sync(true);
+    }
     if (!scanHint && scanAwaitingRow(scanAwaitRow)) showScanHint(SCAN_UNKNOWN_HINT, 'warn', scanAwaitRow);   // an ignored scan left the row awaiting
   }
 }
@@ -4347,6 +4368,7 @@ function _acceptDecodedScan(rawValue, format, options = {}) {
   }
   // A new scan replaces the row still awaiting a match (Trevor, 2026-12-15); a packaging barcode
   // that is about to be ignored, and scans held until the catalog loaded, leave it alone.
+  if (scanAwaitingRow(scanAwaitRow) && (window.MPEBatteryCart?.tracking || result.candidates.some(p => window.MPEBatteryCart?.eligible(normalizePN(p.pn))))) scanAwaitRow = null;
   if (scanAwaitingRow(scanAwaitRow) && !options.held && !(result.candidates.length === 0 && ignorableScanCode(raw))) {
     const i = scanAwaitRow;
     scanIssues.delete(i);
@@ -4355,6 +4377,7 @@ function _acceptDecodedScan(rawValue, format, options = {}) {
     if (document.querySelector(`#mobileRows [data-row="${i}"]`)) clearMobileRow(i);
     else clearRow(i);
   }
+  if (result.candidates.length === 1 && window.MPEBatteryCart?.claim(result.candidates[0], result.serial)) return;
   if (result.via === 'stihl-unit' || result.via === 'toro-unit' || result.via === 'maruyama-serial') {
     if (result.candidates.length === 1) {
       playScanBeep(false);
@@ -4387,7 +4410,7 @@ function _acceptDecodedScan(rawValue, format, options = {}) {
   const serialCandidates = unitSerialCandidates(raw).filter(part => part.warranty);
   if (result.candidates.length === 0 && rowNeedsUnitSerial(pendingUnitSerialRow) && likelySecondUnitSerial(raw)) {
     const waitingPN = pendingUnitPN();
-    const compatible = serialCandidates.length === 0 || serialCandidates.some(part => normalizePN(part.pn) === waitingPN);
+    const compatible = (!window.MPEBatteryCart?.tracking && serialCandidates.length === 0) || serialCandidates.some(part => normalizePN(part.pn) === waitingPN);
     if (compatible) {
       playScanBeep(false);
       const row = pendingUnitSerialRow;
@@ -4422,6 +4445,7 @@ function _acceptDecodedScan(rawValue, format, options = {}) {
     return;
   }
   if (serialCandidates.length === 1) {
+    if (window.MPEBatteryCart?.claim(serialCandidates[0], raw)) return;
     playScanBeep(false);
     const merged = appendSerialToMatchingUnitRow(serialCandidates[0], raw);
     if (merged?.full) return editScanKept(merged.row);
@@ -4577,7 +4601,7 @@ function onHardwareScanKeydown(event) {
   // starts only on "~", which no part number contains, so it can never swallow
   // ordinary keying — and the burst test below stays untouched.
   const isScanTerminator = event.key === 'Enter' || event.key === 'Tab';
-  if (isScanTerminator && isScanCommand(commandKeyBuffer)) {
+  if (isScanTerminator && (isScanCommand(commandKeyBuffer) || commandKeyBuffer.startsWith('~MPESET:'))) {
     const typed = commandKeyBuffer;
     const origin = commandKeyOrigin;
     resetCommandKeyCapture();
@@ -4585,7 +4609,7 @@ function onHardwareScanKeydown(event) {
     event.preventDefault();
     event.stopPropagation();
     restoreHardwareScanOrigin(origin);
-    runScanCommand(typed);
+    if (!window.MPESetPicker?.scan(typed, true)) runScanCommand(typed);
     return;
   }
   if (event.key.length === 1) {
@@ -5200,8 +5224,9 @@ function reportLicenseScanFailure() {
   showLicenseScanProblem(held, 'hardware');
 }
 
-function lastFilledSaleRow() {
+function lastFilledSaleRow(skipExpected = false) {
   for (const i of rowOrder().reverse()) {
+    if (skipExpected && document.getElementById('price-' + i)?._set?.virtual) continue;
     const input = tbody.querySelector(`[data-row="${i}"].part-input`);
     if (input && (input.dataset.partPn || input.value.trim())) return i;
   }
@@ -5232,6 +5257,8 @@ function captureSaleLines() {
     const serial = serials[0] || '';
     out.push({
       pn: pn || typed,
+      setInfo:window.MPEBatteryCart?.snapshot(i),
+      issue:scanIssues.has(i) ? {...scanIssues.get(i),candidates:undefined,pns:scanIssues.get(i).candidates.map(p=>p.pn)} : undefined,
       freeEntry: input.dataset.freeEntry === '1' || undefined, ea: document.getElementById(`price-${i}`)?.dataset.price,
       originalEa: document.getElementById(`price-${i}`)?.dataset.originalEa,
       discountPerUnit: document.getElementById(`price-${i}`)?.dataset.discountPerUnit,
@@ -5250,6 +5277,7 @@ function captureSaleLines() {
 // Next Transaction completes through the existing Save seam before wiping any rows.
 // Local durability is required; Drive delivery remains queued safely when offline.
 async function saveAndClearTransaction() {
+  if (window.MPEBatteryCart?.blocked()) return false;
   if (editSessionRefuses()) return;
   if (_nextTransactionBusy) return false;
   if (_docType === 'internal') {
@@ -5440,7 +5468,9 @@ function undoLastThing() {
     regRedoAdd(deleteSale);   // Shift+Cmd+Z clears it again (a reopened saved sale, above, has no redo)
     return;
   }
-  const row = lastFilledSaleRow();
+  const latest = window.MPEBatteryCart?.tracking ? latestScannedItemRow() : -1;
+  const row = latest >= 0 && !document.getElementById('price-' + latest)?._set?.virtual
+    ? latest : lastFilledSaleRow(true);
   if (row < 0) { flashScanCommand('Nothing to undo', 'err'); return; }
   const name = document.getElementById(`desc-${row}`)?.textContent.trim()
     || tbody.querySelector(`[data-row="${row}"].part-input`)?.value.trim() || `line ${rowPos(row)}`;
@@ -6137,6 +6167,7 @@ function closeLineDiscount(i) {
 
 function applyLineDiscount(i, amount) {
   const priceEl = document.getElementById(`price-${i}`);
+  if (priceEl?._set?.included) return;
   if (priceEl) { delete priceEl._bulkPart; delete priceEl.dataset.bulkTotal; }
   const pInput = priceEl?.querySelector('.price-edit');
   if (!priceEl || !pInput) return;
@@ -6144,6 +6175,7 @@ function applyLineDiscount(i, amount) {
   const discountRaw = String(raw || '').trim();
   const percentage = discountRaw.endsWith('%');
   const requested = Math.max(0, parseFloat(discountRaw.replace(/[$,%]/g, '')) || 0);
+  if (requested > 0) window.MPEBatteryCart?.markManual(i);
   const discountBase = parseFloat(priceEl.dataset.originalEa) || parseFloat(priceEl.dataset.price) || 0;
   const requestedOff = percentage ? discountBase * Math.min(100, requested) / 100 : requested;
   if (percentage) priceEl.dataset.cvDiscountRate = Math.min(100, requested); else delete priceEl.dataset.cvDiscountRate;
@@ -6174,6 +6206,7 @@ function clearLineDiscountMetadata(i) {
 
 function removeLineDiscount(i) {
   const priceEl = document.getElementById(`price-${i}`);
+  if (priceEl?._set?.included) return;
   if (priceEl) { delete priceEl._bulkPart; delete priceEl.dataset.bulkTotal; }
   const pInput = priceEl?.querySelector('.price-edit');
   const original = parseFloat(priceEl?.dataset.originalEa) || 0;
@@ -6280,6 +6313,8 @@ function onEditableKeydown(e) {
 function onPriceEdit(i, commitBridge = false) {
   const priceEl = document.getElementById(`price-${i}`);
   if (!priceEl) return;
+  if (priceEl._set?.included || (priceEl._set?.output != null && priceEl.querySelector('.price-edit')?.value === fmt(priceEl._set.output))) return;
+  window.MPEBatteryCart?.markManual(i);
   if (priceEl._bulkPart && priceEl.querySelector('.price-edit')?.value === fmt(Number(priceEl.dataset.price))) return;
   delete priceEl._bulkPart; delete priceEl.dataset.bulkTotal;
   if (parseFloat(priceEl.dataset.discountPerUnit) > 0) clearLineDiscountMetadata(i);
@@ -6295,7 +6330,7 @@ function onPriceEdit(i, commitBridge = false) {
     const _listP = parseFloat(_pInput?.dataset.list) || 0;
     const pkgRow = tbody.querySelector(`tr[data-row="${i}"]`);
     const unchangedPackagePrice = pkgRow?.dataset.pkgUnits && Number(pkgRow.dataset.pkgPrice) === price;
-    if (commitBridge && !unchangedPackagePrice) {
+    if (commitBridge && !unchangedPackagePrice && !priceEl._set?.override) {
       if (_pInput?.dataset.isOther === '1') logOtherSuggestion(i);
       else if (_listP && price && Math.abs(price - _listP) > 0.001) logPriceChange(i, price, _listP);   // $0 is a giveaway, not a new price
       else clearPriceChange(i);
@@ -6320,11 +6355,14 @@ function onSubEdit(i) {
   if (!subEl || subEl.tagName !== 'INPUT') return;
   const raw = (subEl.value || '').replace(/[$,]/g, '').trim();
   const subVal = parseFloat(raw);
+  const linked = document.getElementById('price-' + i)?._set;
+  if (linked?.included || (linked && Math.round(subVal * 100) === Math.round(Number(subEl.dataset.val) * 100))) return;
   if (document.getElementById(`price-${i}`)?._bulkPart && Math.round(subVal * 100) === Math.round(Number(subEl.dataset.val) * 100)) return;
   const bulkEl = document.getElementById(`price-${i}`);
   if (bulkEl) { delete bulkEl._bulkPart; delete bulkEl.dataset.bulkTotal; }
   if (isNaN(subVal) || subVal <= 0) { updateSubtotal(i); return; }
   const qty = parseFloat(document.getElementById(`qty-${i}`)?.value) || 1;
+  window.MPEBatteryCart?.markManual(i);
   const newEa = subVal / qty;
   const priceEl = document.getElementById(`price-${i}`);
   priceEl.dataset.price = newEa;
@@ -6737,6 +6775,7 @@ function onDescEdit(i) {
   const descEl = document.getElementById(`desc-${i}`);
   if (!descEl) return;
   const newDesc = descEl.textContent.trim();
+  if (document.getElementById('price-' + i)?._set?.label?.trim() === newDesc) return;
   const origDesc = descEl.dataset.origDesc || '';
   const inp = tbody.querySelector(`[data-row="${i}"].part-input`);
   if (!inp?.dataset.partPn) return;
@@ -8661,6 +8700,9 @@ function renderSNFields(i, qty, pn, minimumSlots = 0) {
 
   const rowPN = pn || tbody.querySelector(`[data-row="${i}"].part-input`)?.dataset.partPn || '';
   const labels = snSlotLabels(rowPN, qty);
+  if (normalizePN(rowPN) === 'PKGAP301AL101' && !_reprintSource && !MPE_EDIT_SESSION_PAGE) {
+    labels.splice(0,labels.length,...labels.filter(label => !label.startsWith('AL 101')));
+  }
   while (labels.length < minimumSlots) labels.push(`Serial ${labels.length + 1}`);
   const n = labels.length;
   const snTr = document.createElement('tr');
@@ -8712,6 +8754,14 @@ function installCostInput(i, cost) {
   });
 }
 function applyPart(i, part, options) {
+  const sets = window.MPEBatteryCart;
+  sets?.reset(i);
+  const directTool = !options?.skipAutomaticSale && !_embeddedEdit && sets?.direct(part);
+  if (directTool) {
+    part = directTool;
+    tbody.querySelector('[data-row="' + i + '"].part-input').value = part.og || part.pn;
+  }
+  if (!options?.skipAutomaticSale && sets?.charger(part)) part = {...part, warranty:false};
   part = withLaborRate(part);
   const displayVariant = part._displayPn || (typeof groupedCustomVariant === 'function' ? groupedCustomVariant(part, part.pn) : '');
   if (displayVariant && !part._displayPn) part = { ...part, _displayPn: displayVariant, _groupedCustom: true };
@@ -8794,6 +8844,7 @@ function applyPart(i, part, options) {
   });
   installLineDiscountUI(i);
   if (!options?.skipAutomaticSale) applyActiveSaleToLine(i, part, price);
+  if (!options?.skipAutomaticSale && !_embeddedEdit) sets?.bind(i,part,!!directTool);
   // Swap sub span → editable input so user can enter a Price and back-calc Ea
   const subSpan = document.getElementById(`sub-${i}`);
   subSpan.outerHTML = `<input class="sub-edit" id="sub-${i}" data-val="" placeholder="—">`;
@@ -8815,7 +8866,7 @@ function applyPart(i, part, options) {
   if (!part._freeEntry && !options?.skipAutomaticSale && (/labor/i.test(part.desc || '') || /labor/i.test(part.pn || ''))) {
     document.getElementById(`qty-${i}`).value = 30;
   }
-  if (part.warranty) {
+  if (part.warranty || (!options?.skipAutomaticSale && (sets?.hasTool(normalizePN(part.pn)) || (sets?.isComponent(normalizePN(part.pn)) && !sets?.charger(part))))) {
     const qty = parseFloat(document.getElementById(`qty-${i}`)?.value) || 1;
     renderSNFields(i, qty);
   } else {
@@ -8879,6 +8930,7 @@ function setPrintMake(i, make) {
 }
 
 function clearRowData(i) {
+  window.MPEBatteryCart?.reset(i);
   removeSNRow(i);
   const partInput = tbody.querySelector(`[data-row="${i}"].part-input`);
   if (partInput) {
@@ -9112,6 +9164,7 @@ function updateSummary() {
   scheduleEditState();   // returns at once unless this page is an open History edit
   syncClearButton();     // Clear ↔ Undo clear
   refreshBulkPricing();
+  window.MPEBatteryCart?.refresh();
   const { subtotal, hasAny, afterTax, discounted } = currentSubtotal();
   const feeRow = document.getElementById('cardFeeRow');
   const showOff = Math.round(discounted * 100) > 0;
@@ -9813,6 +9866,7 @@ function showLedgerRefusal(label, error) {
   const messages = {
     tender_invalid: 'Choose a payment method before completing this receipt.',
     source_binding: 'This document changed after its number was assigned. Start a new version before output.',
+    set_pending: 'Choose Set or Unit only to finish the sale.',
     blank_price: `${error && error.problem || 'A line has no price'}. Enter a price or remove the line. Nothing was printed or saved.`,
     output_failed: 'The number was assigned but the print or file did not finish. Do not make another copy. Check the History tab for the number and reprint from there. If it is not there, tell Trevor.',
   };
@@ -9866,6 +9920,7 @@ function recordOutgoingDocument() {
 
 let _saveFeedbackTimer = null;
 async function saveOnly() {
+  if (window.MPEBatteryCart?.blocked()) return false;
   if (editSessionRefuses()) return;
   if (_docType === 'internal') {
     alert('Internal copies cannot be saved to transaction history because they contain private cost and margin information. Switch to Receipt, Invoice, or Quote first.');
@@ -9902,6 +9957,7 @@ async function prepareAndSaveForPrint(
   { prepareOutput = true } = {},
 ) {
   if (prepareOutput && _printPrepared) return;
+  if (window.MPEBatteryCart?.blocked()) throw ledgerRefusalError('set_pending');
   const blank = saleBlankPrice();   // Print, Save, Save / Next and PDF come through here; email and Charge check at their own start
   if (blank) { const refusal = ledgerRefusalError('blank_price'); refusal.problem = blank; throw refusal; }
   const preparationKey = JSON.stringify([completionAction, prepareOutput]);
@@ -9949,6 +10005,7 @@ async function prepareAndSaveForPrint(
 }
 
 function prepareLegacyBeforePrint() {
+  if (window.MPEBatteryCart?.blocked()) return false;
   if (_printPrepared) return true;
   const blank = saleBlankPrice();
   if (blank) {   // a browser-menu print cannot be stopped here, but it must not save a sale that drops a line
@@ -10434,6 +10491,7 @@ async function _renderPdf(el, filename, mode) {
 // separate button is the only way to get a colour file without putting colour on
 // the sheets that come off the shop printer. Needs no Google sign-in.
 async function exportPdf() {
+  if (window.MPEBatteryCart?.blocked()) return false;
   if (editSessionRefuses()) return;
   const btn = document.getElementById('exportPdfBtn');
   const blank = saleBlankPrice();
@@ -10491,6 +10549,7 @@ async function exportPdf() {
 // Email: the shared email window (email-window.js, the same one History uses). It sends only when a person presses
 // Send (Trevor, 2026-11-04; Claude never sends), from the Google account this register is signed in with.
 async function emailDoc() {
+  if (window.MPEBatteryCart?.blocked()) return false;
   if (editSessionRefuses()) return;
   const btn = document.getElementById('emailDocBtn');
   const blank = saleBlankPrice();
@@ -10972,6 +11031,7 @@ function saveToHistory() {
   } catch (error) { return false; }
   if (!_editSession) try{maybeSaveCustomer();}catch(error){flashScanCommand('Sale saved, but customer details were not saved. Try Save again.','err');}
   _currentTxnId = order.txnId;
+  window.MPESetRecovery?.saved();
   _currentTxnDate = order.date;
   _currentDocNumber = order.docNumber;
   _pendingTxnDate = null;
@@ -11652,6 +11712,12 @@ function sheetHasContent() {
 
 // Rebuild the whole sale from a list of {pn, desc, qty, serial} lines.
 function restoreSaleLine(item, i, restoreSnapshot, { unmatched, missingSerial }) {
+    if (restoreSnapshot && item.issue) {
+      const issue = item.issue;
+      saveScanForReview(issue.rawValue, issue.format, issue.pns.map(findPartByPn).filter(Boolean), {...issue,row:i});
+      scanAwaitRow = null;
+      return;
+    }
     if (restoreSnapshot && /^Discount$/i.test(item.pn || '')) {
       applyDiscountToRow(i);
       document.getElementById(`desc-${i}`).querySelector('.discount-desc-input').value = item.desc || 'Discount';
@@ -11709,14 +11775,16 @@ function restoreSaleLine(item, i, restoreSnapshot, { unmatched, missingSerial })
     document.getElementById(`qty-${i}`).value = item.qty;
     const mobileQty = document.getElementById(`mqty-${i}`);
     if (mobileQty) mobileQty.value = item.qty;
-    if (part.warranty) {
+    // Use the serial slots applyPart selected, including unflagged set batteries.
+    if (tbody.querySelector('tr[data-row="' + i + '"]')?.dataset.warranty === '1') {
       renderSNFields(i, item.qty, part.pn);
       const serials = Array.isArray(item.serials) ? item.serials : [item.serial || ''];
       const fields = tbody.querySelectorAll(`tr[data-sn-for="${i}"] .sn-input`);
       serials.forEach((sn, k) => { if (fields[k]) fields[k].value = sn; });
       if (!serials.some(Boolean)) missingSerial.push(part.desc || part.pn);
     }
-    if (restoreSnapshot) {
+    if (restoreSnapshot && item.setInfo) window.MPEBatteryCart?.restore(i,item.setInfo);
+    if (restoreSnapshot && (!item.setInfo || item.setInfo.manual || item.setInfo.override)) {
       const cost = document.getElementById(`cost-${i}`);
       if (item.cost != null && cost) { cost.value = item.cost; cost.dataset.cost = item.cost; }
       if (item.desc) document.getElementById(`desc-${i}`).textContent = item.desc;
@@ -11745,7 +11813,9 @@ function loadSaleLines(lines, { restoreSnapshot = false } = {}) {
   buildMobileRows();
   for (let i = 0; i < NUM_ROWS; i++) clearRow(i);
 
-  lines.forEach((item, i) => restoreSaleLine(item, i, restoreSnapshot, { unmatched, missingSerial }));
+  if (window.MPEBatteryCart) window.MPEBatteryCart.loading = true;
+  try { lines.forEach((item, i) => restoreSaleLine(item, i, restoreSnapshot, { unmatched, missingSerial })); }
+  finally { if (window.MPEBatteryCart) window.MPEBatteryCart.loading = false; }
 
   // Loose units must be re-grouped or a battery-and-charger pair loaded from
   // a list would be charged as two singles instead of the package price.
@@ -13233,6 +13303,9 @@ function sync(){
  if(_editLoadedRows)_editLoadedRows.forEach(i=>{if(rowIsEmpty(i))_editLoadedRows.delete(i);});
  const lineKinds=ids.map(i=>({pn:q(`#desc-${i}`)?.querySelector('.note-desc-input')?'Note':'x',noteKind:tbody.querySelector(`tr[data-row="${i}"]`)?.dataset.noteKind})),freeSet=window.MPELedgerData.freeNotes(lineKinds);
  for(const [k,i] of ids.entries()){const r=rowInfo(i),a=q(`[data-cv-id="${i}"]`),wait=scanAwaitingRow(i);a.classList.toggle('cv-await',wait);a.querySelector('.cv-description').placeholder=wait?'Type part to match':'';a.classList.toggle('cv-note-under',lineKinds[k].pn==='Note'&&!freeSet.has(lineKinds[k]));a.classList.toggle('cv-added',editLineAdded(i));a.classList.toggle('cv-mismatch',editLineMismatch(i));a.classList.toggle('cv-note-line',!!r.desc?.querySelector('.note-desc-input'));const held=r.part?.dataset.partsHold==='1';a.querySelector('[data-cv-prices]').hidden=!held;a.querySelector('[data-cv-serial]').hidden=wait||!!r.note||r.sn.length>0||_docType==='quote'||!String(r.name||'').trim();const values={desc:wait?'':r.name,cost:plain(r.cost),margin:r.charged>0?pctText(marginPercent(r.cost,r.charged)):'',discount:r.price?.dataset.cvDiscountRate?`${r.price.dataset.cvDiscountRate}%`:plain(r.off),ea:held&&!r.base?'':plain(r.base),qty:String(r.qty),sub:held&&!r.total?'':plain(r.total)};for(const [k,v] of Object.entries(values)){const el=a.querySelector(`[data-cv-field="${k}"]`);if(el!==document.activeElement)el.value=v;el.disabled=!!q(`#price-input-${i}`)?.disabled;}a.querySelector('.cv-discount').classList.toggle('cv-on',r.off>0||!!r.price?.dataset.cvDiscountRate);const pn=String(r.part?.dataset.partVariant||r.part?.dataset.partPn||'').trim();{const el=a.querySelector('.cv-pn');if(el!==document.activeElement){el.value=wait?scanIssues.get(i).rawValue:pn&&pn.toUpperCase()!==String(r.name).trim().toUpperCase()?pn:'';el.hidden=!el.value;MPECopyPn.append(el.parentNode,wait?'':el.value);}}
+ const child=r.name.trimStart().startsWith('↳ ');
+ a.classList.toggle('cv-included',child);
+ for(const field of a.querySelectorAll('[data-cv-field="ea"],[data-cv-field="sub"],[data-cv-field="margin"],[data-cv-field="discount"]'))field.readOnly=child;
  const check=a.querySelector('[data-cv-field="restock"]'),source=r.tr.querySelector('.reorder-toggle');check.checked=!!source?.checked;check.disabled=!!source?.disabled;syncSerials(a,r);}
  const locked=!editable();qa('#cvEntry,#cvOrderValue,#cvOrderMoney,#cvOrderPercent,#cvOrderBefore,#cvOrderAfter,#cvNote,[data-cv-field],[data-cv-sn],[data-cv-clear],[data-cv-note-below],[data-cv-prices],[data-cv-serial],[data-cv-drag],[data-cv-pn]').forEach(el=>el.disabled=locked||(el.matches('[data-cv-field]')&&!!q(`#price-input-${el.dataset.cvRow}`)?.disabled));
  const qv=q('.cv-quote');qv.hidden=_docType!=='quote';qa('[data-cv-toggle]').forEach(e=>e.checked=!!q('#tg'+e.dataset.cvToggle)?.checked);q('#cvCardFee').checked=q('#cardFeeBtn').classList.contains('active');
@@ -13260,9 +13333,13 @@ function customPick(){if(!editable())return;const target=searchTarget;if(!target
 results.addEventListener('mousedown',e=>e.preventDefault());results.addEventListener('click',e=>{const pickBtn=e.target.closest('[data-cv-pick]');if(pickBtn){pick(searchMatches[+pickBtn.dataset.cvPick]);return;}if(e.target.closest('[data-cv-custom]'))customPick();if(e.target.closest('[data-cv-more]')){searchMatches=[...searchMatches,...searchMatches._more];renderResults();}});
 function searchKey(e){if(!searchTarget||results.hidden)return false;if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();searchActive=Math.max(0,Math.min(customIndex(),searchActive+(e.key==='ArrowDown'?1:-1)));qa('#cvResults [data-cv-pick]').forEach((el,n)=>el.classList.toggle('active',n===searchActive));q('#cvResults [data-cv-custom]')?.classList.toggle('active',searchActive===customIndex());q('#cvResults .active')?.scrollIntoView({block:'nearest'});return true;}if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();if(searchMatches.length&&searchActive<customIndex())pick(searchMatches[searchActive],e.key==='Tab');else customPick();return true;}if(e.key==='Escape'){e.preventDefault();hideSearch();return true;}return false;}
 q('#cvEntry').addEventListener('input',e=>showSearch(e.target,null));q('#cvEntry').addEventListener('keydown',e=>{if(searchKey(e))return;if((e.key==='Enter'||e.key==='Tab')&&e.target.value.trim()){showSearch(e.target,null);if(searchMatches.length)pick(searchMatches[0],e.key==='Tab');else customPick();e.preventDefault();}});q('#cvEntry').addEventListener('blur',()=>{if(searchTarget?.row==null&&!searchMatches.length&&searchTarget?.text)customPick();});
-root.addEventListener('focusin',e=>{if(e.target.matches('[data-cv-field="desc"]')){focusSnapshot={input:e.target,value:e.target.value,searching:scanAwaitingRow(+e.target.dataset.cvRow)};}if(e.target.matches('[data-cv-field="ea"],[data-cv-field="cost"],[data-cv-field="margin"],[data-cv-field="sub"],[data-cv-field="discount"]'))e.target.select();});
+root.addEventListener('focusin',e=>{if(e.target.matches('[data-cv-field="desc"]')){focusSnapshot={input:e.target,value:e.target.value,searching:scanAwaitingRow(+e.target.dataset.cvRow)};}if(e.target.matches('[data-cv-field="ea"],[data-cv-field="cost"],[data-cv-field="margin"],[data-cv-field="sub"],[data-cv-field="discount"]')){e.target._untouchedPrice=e.target.value;e.target.select();}});
 function canonicalPrice(i,value,commit){const el=q(`#price-${i}`)?.querySelector('.price-edit');if(!el)return;el.value=plain(value);onPriceEdit(i,!!commit);}
 function updateField(el,commit=false){if(!editable())return;const i=+el.dataset.cvRow,r=rowInfo(i),kind=el.dataset.cvField;if(!r.part)return;const raw=el.value.trim(),value=num(raw);if(kind==='desc'){if(!commit)return;if(focusSnapshot?.searching){if(searchTarget?.input===el&&searchMatches.length===0&&searchTarget.text)customPick();return;}if(r.note)r.note.value=raw;else {r.desc.textContent=raw;onDescEdit(i);}updateSummary();return;}
+ // Tabbing across an automatic discount must never turn it into a manual price.
+ if(commit && el._untouchedPrice===el.value)return;
+ if(!commit)delete el._untouchedPrice;
+ if(r.price?._set?.included && ['ea','margin','discount','sub'].includes(kind))return;
  if(kind==='restock'){setRowReorder(i,el.checked);return;}if(raw===''&&kind!=='discount')return;
  if(kind==='discount'){if(!/^(?:\d+(?:\.\d*)?|\.\d+)?%?$/.test(raw)){el.setCustomValidity('Enter an amount or a percentage');return;}el.setCustomValidity('');applyLineDiscount(i,raw);return;}
  if(!Number.isFinite(Number(raw))||value<0||(kind==='qty'&&value<1)){el.setCustomValidity('Enter a valid non-negative number');return;}el.setCustomValidity('');
@@ -13279,7 +13356,7 @@ const oldSnapshotOrigin=snapshotHardwareScanOrigin,oldRestoreOrigin=restoreHardw
 snapshotHardwareScanOrigin=function(target){const origin=oldSnapshotOrigin(target);if(origin&&target?.matches('[data-cv-field],[data-cv-sn]')){const r=rowInfo(+target.dataset.cvRow);origin.counterDraft={i:r.i,price:{...r.price.dataset},bulk:r.price._bulkPart,cost:{...q(`#cost-${r.i}`).dataset},costValue:q(`#cost-${r.i}`).value,qty:r.qty,serials:r.sn.map(el=>el.value)};}return origin;};
 restoreHardwareScanOrigin=function(origin){oldRestoreOrigin(origin);const saved=origin?.counterDraft;if(saved&&origin.element?.isConnected){const price=q(`#price-${saved.i}`),cost=q(`#cost-${saved.i}`);if(price&&cost){for(const key of Object.keys(price.dataset))delete price.dataset[key];Object.assign(price.dataset,saved.price);price._bulkPart=saved.bulk;for(const key of Object.keys(cost.dataset))delete cost.dataset[key];Object.assign(cost.dataset,saved.cost);if(cost.tagName==='INPUT')cost.value=saved.costValue;const input=price.querySelector('.price-edit');if(input)input.value=fmt(num(saved.price.price));q(`#qty-${saved.i}`).value=saved.qty;if(saved.serials.length){renderSNFields(saved.i,saved.serials.length);tbody.querySelectorAll(`tr[data-sn-for="${saved.i}"] .sn-input`).forEach((el,n)=>el.value=saved.serials[n]||'');}else removeSNRow(saved.i);updateSubtotal(saved.i);updateMarginForLine(saved.i);updateSummary();}}if(origin?.element?.closest('#counterView'))hideSearch();};
 function commitFocused(){const active=document.activeElement;if(active?.matches('[data-cv-field]'))updateField(active,true);if(active===q('#cvOrderValue'))applyOrderDiscount();}
-root.addEventListener('input',e=>{if(!editable())return;const el=e.target;if(scanHint&&hint.parentNode?.contains(el))hideScanHint();if(el.matches('[data-cv-pn]')){showSearch(el,+el.dataset.cvPn);return;}if(el.matches('[data-cv-field="desc"]')){if(focusSnapshot?.input===el&&!rowInfo(+el.dataset.cvRow).note){if(!el.value)focusSnapshot.searching=true;if(focusSnapshot.searching)showSearch(el,+el.dataset.cvRow);}return;}if(el.matches('[data-cv-field]'))updateField(el);if(el.matches('[data-cv-sn]')){const i=+el.dataset.cvRow,n=+el.dataset.cvSn;let list=tbody.querySelectorAll(`tr[data-sn-for="${i}"] .sn-input`);if(!list.length){renderSNFields(i,num(q(`#qty-${i}`)?.value)||1);list=tbody.querySelectorAll(`tr[data-sn-for="${i}"] .sn-input`);}if(list[n])list[n].value=el.value;}});
+root.addEventListener('input',e=>{if(!editable())return;const el=e.target;if(scanHint&&hint.parentNode?.contains(el))hideScanHint();if(el.matches('[data-cv-pn]')){showSearch(el,+el.dataset.cvPn);return;}if(el.matches('[data-cv-field="desc"]')){if(focusSnapshot?.input===el&&!rowInfo(+el.dataset.cvRow).note){if(!el.value)focusSnapshot.searching=true;if(focusSnapshot.searching)showSearch(el,+el.dataset.cvRow);}return;}if(el.matches('[data-cv-field]'))updateField(el);if(el.matches('[data-cv-sn]')){const i=+el.dataset.cvRow,n=+el.dataset.cvSn;let list=tbody.querySelectorAll(`tr[data-sn-for="${i}"] .sn-input`);if(!list.length){renderSNFields(i,num(q(`#qty-${i}`)?.value)||1);list=tbody.querySelectorAll(`tr[data-sn-for="${i}"] .sn-input`);}if(list[n])list[n].value=el.value;if(window.MPEBatteryCart?.tracking)updateSummary();}});
 root.addEventListener('focusout',e=>{if(e.target.matches('[data-cv-pn]')){if(searchTarget?.input===e.target)hideSearch();schedule();}if(e.target.matches('[data-cv-field]')){updateField(e.target,true);schedule();}});   /* a sync that ran while the box had focus skipped it: redraw it once it lets go */
 root.addEventListener('change',e=>{if(e.target.matches('[data-cv-field="restock"]'))updateField(e.target,true);});
 function focusLineField(i,selector){requestAnimationFrame(()=>{sync();const target=q(`[data-cv-id="${i}"] ${selector}`)||q(`[data-cv-id="${i}"] [data-cv-field="desc"]`)||q('#cvEntry');target.focus();target.select?.();});}
@@ -13320,14 +13397,14 @@ const oldClear=clearAll;clearAll=function(){const result=oldClear();if(result!==
 // retain detached canonical rows per tab; switching never saves/clears a sale.
 const browserTabs=new Map();let activeTab=1,nextTab=2;
 function snapshotTab(){return{rows:[...tbody.childNodes],mobile:[...q('#mobileRows').childNodes],count:NUM_ROWS,customer:custFields.map(id=>q('#'+id)?.value||''),customerRef:q('#custPanel').dataset.customerRef||'',po:q('#docPO')?.value||'',received:q('#docReceivedBy')?.value||'',receivedUnknown:receivedByUnknown,doc:_docType,toggles:['signatureBtn','salesViewBtn','cardFeeBtn'].map(id=>q('#'+id).classList.contains('active')),pendingDate:_pendingTxnDate,saleDay:_saleDay,pendingNumber:_pendingDocNumber,entry:q('#cvEntry').value,txn:_currentTxnId,date:_currentTxnDate,number:_currentDocNumber,reprint:_reprintSource,quote:_quoteSource,baseline:_historyContentBaseline,cleared:_clearedSale,stock:cartStockSession,tender:readTenderSelection(),scanIssues:new Map(scanIssues),awaitRow:scanAwaitRow,presell:q('#presellChk').checked,credit:_regCredit,deposit:_regDeposit};}
-function activateTab(id){ledgerTab?.hide();commitFocused();hideScanHint();_undoOfferAt=0;_regDone.length=_regRedo.length=0;browserTabs.set(activeTab,snapshotTab());activeTab=id;const s=browserTabs.get(id);if(s){NUM_ROWS=s.count;tbody.replaceChildren(...s.rows);q('#mobileRows').replaceChildren(...s.mobile);custFields.forEach((key,n)=>q('#'+key).value=s.customer[n]);q('#custPanel').dataset.customerRef=s.customerRef||'';custPeopleSync();q('#docPO').value=s.po||'';q('#docReceivedBy').value=s.received||'';receivedByUnknown=!!s.receivedUnknown;_pendingTxnDate=s.pendingDate;_saleDay=saleDayOk(s.saleDay)?s.saleDay:'';_pendingDocNumber=s.pendingNumber;_currentTxnId=s.txn;_currentTxnDate=s.date;_currentDocNumber=s.number;_reprintSource=s.reprint;_quoteSource=s.quote;_historyContentBaseline=s.baseline;_clearedSale=s.cleared;cartStockSession=s.stock;const tt=q('#tenderType'),tr=q('#tenderReference');if(tt)tt.value=s.tender.type;if(tr)tr.value=s.tender.reference||'';scanIssues.clear();s.scanIssues.forEach((v,k)=>scanIssues.set(k,v));scanAwaitRow=s.awaitRow??null;['signatureBtn','salesViewBtn','cardFeeBtn'].forEach((key,n)=>q('#'+key).classList.toggle('active',s.toggles[n]));_regCredit=s.credit||null;_regDeposit=s.deposit||newRegDeposit();setDocType(s.doc==='internal'?'receipt':s.doc);q('#presellChk').checked=s.presell;}else{NUM_ROWS=DEFAULT_ROWS;buildRows();buildMobileRows();clearCustFields();_saleDay='';_regDeposit=newRegDeposit();_pendingTxnDate=null;_pendingDocNumber=null;_currentTxnId=null;_currentTxnDate=null;_currentDocNumber=null;_reprintSource=null;_quoteSource=null;_historyContentBaseline=null;_clearedSale=null;cartStockSession=null;scanIssues.clear();scanAwaitRow=null;resetTenderUi();setDocType('receipt');['signatureBtn','salesViewBtn','cardFeeBtn'].forEach(key=>q('#'+key).classList.remove('active'));q('#presellChk').checked=false;}orderMode='amount';orderTiming='before';orderRequested=0;lastIds=null;lastCount=0;hideSearch();q('#cvEntry').value=s?.entry||'';updateSummary();qa('.cv-tab').forEach(b=>b.classList.toggle('active',+b.dataset.cvTab===id));}
+function activateTab(id){ledgerTab?.hide();commitFocused();hideScanHint();_undoOfferAt=0;_regDone.length=_regRedo.length=0;browserTabs.set(activeTab,snapshotTab());activeTab=id;window.MPESetRecovery?.activate(id);const s=browserTabs.get(id);if(s){NUM_ROWS=s.count;tbody.replaceChildren(...s.rows);q('#mobileRows').replaceChildren(...s.mobile);custFields.forEach((key,n)=>q('#'+key).value=s.customer[n]);q('#custPanel').dataset.customerRef=s.customerRef||'';custPeopleSync();q('#docPO').value=s.po||'';q('#docReceivedBy').value=s.received||'';receivedByUnknown=!!s.receivedUnknown;_pendingTxnDate=s.pendingDate;_saleDay=saleDayOk(s.saleDay)?s.saleDay:'';_pendingDocNumber=s.pendingNumber;_currentTxnId=s.txn;_currentTxnDate=s.date;_currentDocNumber=s.number;_reprintSource=s.reprint;_quoteSource=s.quote;_historyContentBaseline=s.baseline;_clearedSale=s.cleared;cartStockSession=s.stock;const tt=q('#tenderType'),tr=q('#tenderReference');if(tt)tt.value=s.tender.type;if(tr)tr.value=s.tender.reference||'';scanIssues.clear();s.scanIssues.forEach((v,k)=>scanIssues.set(k,v));scanAwaitRow=s.awaitRow??null;['signatureBtn','salesViewBtn','cardFeeBtn'].forEach((key,n)=>q('#'+key).classList.toggle('active',s.toggles[n]));_regCredit=s.credit||null;_regDeposit=s.deposit||newRegDeposit();setDocType(s.doc==='internal'?'receipt':s.doc);q('#presellChk').checked=s.presell;}else{NUM_ROWS=DEFAULT_ROWS;buildRows();buildMobileRows();clearCustFields();_saleDay='';_regDeposit=newRegDeposit();_pendingTxnDate=null;_pendingDocNumber=null;_currentTxnId=null;_currentTxnDate=null;_currentDocNumber=null;_reprintSource=null;_quoteSource=null;_historyContentBaseline=null;_clearedSale=null;cartStockSession=null;scanIssues.clear();scanAwaitRow=null;resetTenderUi();setDocType('receipt');['signatureBtn','salesViewBtn','cardFeeBtn'].forEach(key=>q('#'+key).classList.remove('active'));q('#presellChk').checked=false;}orderMode='amount';orderTiming='before';orderRequested=0;lastIds=null;lastCount=0;hideSearch();q('#cvEntry').value=s?.entry||'';updateSummary();qa('.cv-tab').forEach(b=>b.classList.toggle('active',+b.dataset.cvTab===id));}
 function closeBrowserTab(id){
  const state=id===activeTab?snapshotTab():browserTabs.get(id);
  const hasContent=state&&(state.rows.some(row=>row.nodeType===1&&(row.querySelector('.part-input')?.value.trim()||row.querySelector('.note-desc-input,.discount-desc-input')?.value.trim()))||state.customer.some(Boolean)||state.entry.trim());
  if(hasContent&&!confirm('Close Sale '+id+'? Items and customer details in this tab will be discarded.'))return;
  const ids=qa('#cvTabs .cv-tab[data-cv-tab]').map(b=>Number(b.dataset.cvTab));
  if(id===activeTab){const other=ids.find(n=>n!==id);if(other===undefined)addTab();else activateTab(other);}
- browserTabs.delete(id);q(`[data-cv-tab="${id}"]`)?.closest('.cv-tab-group')?.remove();
+ window.MPESetRecovery?.discard(id);browserTabs.delete(id);q(`[data-cv-tab="${id}"]`)?.closest('.cv-tab-group')?.remove();
 }
 // A History edit frame (website) sits over History: the sale tabs wait until it is saved or cancelled.
 function editFrameOpen(){if(!document.querySelector('iframe[data-mpe-embed]'))return false;flashScanCommand('Finish or cancel the edit first','warn');return true;}
