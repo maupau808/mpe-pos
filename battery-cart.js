@@ -4,6 +4,10 @@ window.MPEBatteryCart = (() => {
   const { recipes, solve } = window.MPEBatterySets;
   const tools = new Map(recipes.map(r => [r.tool, r]));
   const kits = new Map(recipes.map(r => [r.set, r]));
+  const cartons = new Map(recipes.map(r => [MPEPartNumber.looseKey(r.set),r]));
+  const kitFor = pn => kits.get(pn) || cartons.get(MPEPartNumber.looseKey(pn));
+  const serialRecipe = p => /^stihl$/i.test(p?.make) &&
+    (tools.get(normalizePN(p.pn)) || kitFor(normalizePN(p.pn)));
   const attachments = new Set(recipes.map(r => r.attachment).filter(Boolean));
   // The catalog has a second KMA package that MPE does not sell.
   const unsold = p => (p._nPN ?? normalizePN(p.pn)) === 'FA080116810' && /^stihl$/i.test(p.make);
@@ -14,8 +18,18 @@ window.MPEBatteryCart = (() => {
   const byId = id => document.getElementById(id);
   const cents = n => Math.round(Number(n) * 100);
   const serials = i => Array.from(tbody.querySelectorAll('tr[data-sn-for="' + i + '"] .sn-input'), x => x.value.trim());
-  const part = pn => (loaded ? exactScanParts(pn) : partsArray).find(p =>
-    !p._supersedeAlias && normalizePN(p.pn) === pn && /^stihl$/i.test(String(p.make).trim()));
+  function part(pn) {
+    return (loaded ? exactScanParts(pn) : partsArray).find(p => {
+      if (p._supersedeAlias || !/^stihl$/i.test(String(p.make).trim())) return false;
+      const current = normalizePN(p.pn);
+      if (current === pn) return true;
+      // The exact index already follows Master's replacement. Accept a US
+      // carton or tool only if it still belongs to this same verified set.
+      if (!p._supersededFrom) return false;
+      if (kits.has(pn)) return kitFor(current)?.set === pn;
+      return tools.has(pn) && tools.get(current)?.set === tools.get(pn).set;
+    });
+  }
   function price(pn) {
     const p = part(pn);
     if (!(Number(p?.list) > 0)) return null;
@@ -44,7 +58,7 @@ window.MPEBatteryCart = (() => {
       const motor = part('FA080116801');
       return motor ? {...motor, _askSet:true} : null;
     }
-    const r = kits.get(normalizePN(p.pn));
+    const r = /^stihl$/i.test(p.make) && kitFor(normalizePN(p.pn));
     return valid(r) ? part(r.tool) : null;
   }
   let sequence = 0;
@@ -65,7 +79,7 @@ window.MPEBatteryCart = (() => {
   function snapshot(i) {
     const el = byId('price-' + i), s = el?._set;
     if (!s) return undefined;
-    return { id:s.id, sequence:s.sequence, desc:s.desc, pn:s.pn, choices:s.choices.slice(), kit:tools.get(s.pn)?.set, virtual:s.virtual, manual:s.manual, special:s.special, override:s.override, previous:s.previous };
+    return { id:s.id, sequence:s.sequence, desc:s.desc, pn:s.pn, choices:s.choices.slice(), kit:tools.get(s.pn)?.set, virtual:s.virtual, manual:s.manual, special:s.special, override:s.override, previous:s.previous, held:s.held?.slice() };
   }
   function restore(i, data) {
     const s = byId('price-' + i)?._set;
@@ -77,7 +91,7 @@ window.MPEBatteryCart = (() => {
     if (!data.kit && tools.get(s.pn)?.attachment) {
       choices.forEach((v,n) => { choices[n] = v === 'attachment' ? 'yes' : v === 'yes' ? '' : v; });
     }
-    Object.assign(s, {id:data.id, sequence:data.sequence || s.sequence, desc:data.desc ?? s.desc, choices, virtual:data.virtual, manual:data.manual, special:data.special, checked:true, override:data.override, previous:data.previous});
+    Object.assign(s, {id:data.id, sequence:data.sequence || s.sequence, desc:data.desc ?? s.desc, choices, virtual:data.virtual, manual:data.manual, special:data.special, checked:true, override:data.override, previous:data.previous, held:data.held?.slice()});
   }
   function rows() {
     return Array.from(tbody.querySelectorAll('[data-set-line]'), el => {
@@ -85,12 +99,69 @@ window.MPEBatteryCart = (() => {
       return {i,el,s:el._set,qty:Number(byId('qty-' + i).value) || 1, sn:serials(i)};
     }).sort((a,b) => a.s.sequence - b.s.sequence);
   }
+  // A factory set may have only the tool in STIHL's delivery records.
+  // A bare nine-digit number is never enough to decide which item it labels.
+  const serialSlot = ({s,i}) => (s.grouped || s.included && batteries.has(s.pn)) && rowNeedsUnitSerial(i);
+  const matchesSlot = (pn,r) => !r || tools.get(pn)?.set === r.set ||
+    pn === r.battery || (ap.has(pn) && ap.has(r.battery));
+  function holdSerial(serial, recipe) {
+    if (_embeddedEdit || !['receipt','invoice'].includes(_docType)) return false;
+    const current = rows();
+    if (current.some(x => x.s.held?.includes(serial))) return true;
+    const owner = current.find(x => x.s.grouped && tools.has(x.s.pn) &&
+      (!recipe || tools.get(x.s.pn).set === recipe.set));
+    if (!owner || !current.some(x => serialSlot(x) && matchesSlot(x.s.pn,recipe))) return false;
+    (owner.s.held ||= []).push(serial);
+    updateSummary();
+    return true;
+  }
+  function serialReview() {
+    const current = rows();
+    const filled = new Set(Array.from(tbody.querySelectorAll('.sn-input'), input => canonicalSerialNumber(input.value)));
+    for (const {s} of current) if (s.held) s.held = s.held.filter(sn => !filled.has(sn));
+    const owner = current.find(x => x.s.held?.length);
+    if (!owner) return null;
+    const serial = owner.s.held[0], choices = [];
+    const recipe = multiSerials.has(canonicalSerialNumber(serial)) && tools.get(owner.s.pn);
+    for (const {s,i} of current.filter(serialSlot)) {
+      if (!matchesSlot(s.pn,recipe)) continue;
+      const models = new Set([s.pn]);
+      if (s.virtual && ap.has(s.pn)) for (const pn of ap) models.add(pn);
+      for (const pn of models) {
+        const name = tools.get(pn)?.name || part(pn)?.desc?.replace(/ battery$/i,'');
+        if (name) choices.push({id:s.id, pn, name, line:rowPos(i)});
+      }
+    }
+    const labels = choices.map(c => c.name);
+    for (const c of choices) if (labels.indexOf(c.name) !== labels.lastIndexOf(c.name)) c.name += ' · Line ' + c.line;
+    return {serial, choices, choose(choice) {
+      if (_nextTransactionBusy || _printPreparationPromise || _directPrintInFlight ||
+          byId('price-' + owner.i)?._set !== owner.s || owner.s.held[0] !== serial) return;
+      if (!choice) { owner.s.held.shift(); updateSummary(); return; }
+      const row = rows().find(x => x.s.id === choice.id && serialSlot(x));
+      if (!row || Array.from(tbody.querySelectorAll('.sn-input')).some(input => canonicalSerialNumber(input.value) === serial)) {
+        updateSummary();
+        return;
+      }
+      if (choice.pn === row.s.pn) fillOpenScanSerial(row.i,serial);
+      else if (row.s.virtual && ap.has(row.s.pn) && ap.has(choice.pn)) claim(part(choice.pn),serial,row.i);
+    }};
+  }
+  function claimKit(p, serial) {
+    const recipe = active && serial && serialRecipe(p);
+    if (recipe) {
+      const row = rows().find(x => tools.get(x.s.pn)?.set === recipe.set && rowNeedsUnitSerial(x.i));
+      if (row) return fillOpenScanSerial(row.i,serial);
+    }
+    return false;
+  }
   // An actual scan replaces the expected item, never a second charge.
-  function claim(p, serial) {
+  function claim(p, serial, target) {
+    if (claimKit(p,serial)) return true;
     const pn = normalizePN(p.pn);
     if (!active || !component(pn)) return false;
     const current = rows();
-    const special = current.find(x => x.s.special && x.s.pn === pn && x.sn.includes(''));
+    const special = target == null && current.find(x => x.s.special && x.s.pn === pn && x.sn.includes(''));
     if (special) {
       const slot = special.sn.indexOf('');
       if (serial) tbody.querySelectorAll('tr[data-sn-for="' + special.i + '"] .sn-input')[slot].value = serial;
@@ -99,7 +170,7 @@ window.MPEBatteryCart = (() => {
       updateSummary();
       return true;
     }
-    const expected = current.filter(x => x.s.virtual && !x.sn.some(Boolean));
+    const expected = current.filter(x => x.s.virtual && !x.sn.some(Boolean) && (target == null || x.i === target));
     const row = expected.find(x => x.s.pn === pn) ||
       expected.find(x => ap.has(pn) && ap.has(x.s.pn));
     if (!row) return false;
@@ -385,16 +456,17 @@ window.MPEBatteryCart = (() => {
     const last = byId('price-' + latestScannedSaleRow)?._set?.desc ||
       byId('desc-' + latestScannedSaleRow)?.textContent || '';
     const scanCount = rowOrder().reduce((sum,i) => sum + (rowIsEmpty(i) || byId('price-' + i)?._set?.virtual ? 0 : Number(byId('qty-' + i).value)||1),0);
-    window.MPESetPicker?.render({items:questions,scanCount,lastScan:last,onChoice:answer});
+    const review = lines.some(x => x.s.held?.length) ? serialReview() : null;
+    window.MPESetPicker?.render({items:questions,scanCount,lastScan:last,onChoice:answer,review});
   }
   function blocked() {
     if (!active || _embeddedEdit || _docType === 'internal') return false;
-    const pending = questions.some(q => q.status === 'pending');
+    const pending = questions.some(q => q.status === 'pending') || rows().some(x => x.s.held?.length);
     if (pending) window.MPESetPicker?.showPending();
     return pending;
   }
-  return {bind,reset,restore,snapshot,refresh,markManual,blocked,direct,charger,claim,unsold,
-    get tracking(){return tracking;}, eligible:pn => tools.has(pn) || kits.has(pn) || component(pn),
+  return {bind,reset,restore,snapshot,refresh,markManual,blocked,direct,charger,claim,serialRecipe,unsold,holdSerial,
+    get tracking(){return tracking;}, eligible:pn => tools.has(pn) || !!kitFor(pn) || component(pn),
     get active(){return active;}, get questions(){return questions;},
     set loading(value){loading = value;},
     hasTool:pn => tools.has(pn), isComponent:component, isBattery:pn => batteries.has(pn)};

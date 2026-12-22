@@ -50,6 +50,8 @@
     .wrap>#setPicker,.scanner-mode-list>#setPicker {position:sticky;top:0;z-index:2}
     #setPicker .sp-info {text-align:right}
     #setPicker .sp-line {display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
+    #setPicker .sp-serial {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-right:auto}
+    #setPicker .sp-serial button:last-child {color:var(--muted);border-color:var(--line)}
     #setPicker :is(button,select) {font:inherit;font-weight:600;cursor:pointer;color:var(--action);
       background:var(--paper);border:1px solid var(--edge);border-radius:7px;min-height:30px;padding:3px 10px}
     #setPicker :is(button,select):hover {background:var(--hover);border-color:var(--action)}
@@ -127,6 +129,7 @@
         </div>
       </div>
       <div class="sp-line">
+        <div class="sp-serial" role="group" aria-label="Match scanned serial" hidden></div>
         <div class="sp-result" role="status"><strong></strong><span></span></div>
         <span class="sp-info"><strong></strong><span></span></span>
         <div class="sp-actions"><span class="sp-review"></span>
@@ -217,6 +220,23 @@
     }
   }
 
+  function showSerial(review) {
+    const box = find('.sp-serial');
+    box.hidden = !review;
+    if (!review) { box.replaceChildren(); return; }
+    const title = document.createElement('strong');
+    title.setAttribute('role','status');
+    title.textContent = review.choices.length ? 'Which item has SN ' + review.serial + '?' : 'No open serial box for ' + review.serial;
+    box.replaceChildren(title);
+    for (const choice of [...review.choices, null]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = choice ? choice.name : 'Skip';
+      button.onclick = event => { if (event.detail < 2) review.choose(choice); };
+      box.append(button);
+    }
+  }
+
   function render(data) {
     sale = data;
     const { items, scanCount, lastScan } = data;
@@ -240,7 +260,9 @@
     find('.sp-cancel').hidden = !changing;
     place();
     find('.sp-question').hidden = !item;
-    find('.sp-result').hidden = !!item;
+    showSerial(item ? null : data.review);
+    find('.sp-result').hidden = !!item || !!data.review;
+    find('.sp-info').hidden = !!data.review;
     if (item) {
       question(item, items);
     } else {

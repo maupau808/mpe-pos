@@ -1385,16 +1385,16 @@ function mpeLoadLib(kind) {
   <script src="ledger-numbering.js"></script>
   <script src="ledger-tab.js"></script>
   <script src="email-draft.js"></script>
-  <script src="email-window.js?v=2026.12.21.4"></script>
-  <script src="ledger-data.js?v=2026.12.21.4"></script>
-  <script src="ledger-host.js?v=2026.12.21.4"></script>
+  <script src="email-window.js?v=2026.12.21.5"></script>
+  <script src="ledger-data.js?v=2026.12.21.5"></script>
+  <script src="ledger-host.js?v=2026.12.21.5"></script>
   <script src="document-renderer.js"></script>
   <script src="shop-settings.js"></script>
   <script src="print-relay.js"></script>
-  <script src="battery-sets.js?v=2026.12.21.4"></script>
-  <script src="set-picker.js?v=2026.12.21.4"></script>
-  <script src="set-recovery.js?v=2026.12.21.4"></script>
-  <script src="battery-cart.js?v=2026.12.21.4"></script>
+  <script src="battery-sets.js?v=2026.12.21.5"></script>
+  <script src="set-picker.js?v=2026.12.21.5"></script>
+  <script src="set-recovery.js?v=2026.12.21.5"></script>
+  <script src="battery-cart.js?v=2026.12.21.5"></script>
 <script>
 // ─── CUSTOMER LIST (generated from QBO export by Playground/Archive/scripts_archive/build_customers.py) ─
 // Do not hand-edit between the markers; re-run the script to refresh.
@@ -1404,7 +1404,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.21.4';
+const POS_RELEASE = '2026.12.21.5';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -1465,6 +1465,7 @@ let partsArray = [];
 let saleRules = [];
 let partCodeMap = {};
 let serialNumberMap = {};
+let multiSerials = new Set();
 let unitSerialPrefixRules = [];
 let unitSerialCandidateRules = [];
 let warrantyModelMap = new Map();
@@ -2374,6 +2375,7 @@ async function loadPosJsonBytes(arrayBuffer, sourceLabel) {
   // automatic sale, never "keep yesterday's sale" in memory.
   saleRules = normalizeSaleRules(feed.sales);
   serialNumberMap = feed.serials && typeof feed.serials === 'object' ? feed.serials : {};
+  multiSerials = new Set(Array.isArray(feed.multiSerials) ? feed.multiSerials : []);
   loadUnitSerialRules(feed.codes && typeof feed.codes === 'object' ? feed.codes : {});
   reconcileLearnedProductCodes(partCodeLearned, partCodePending);
   persistLearnedPartCodes();
@@ -3557,12 +3559,15 @@ function stihlUnitDataMatrix(rawValue) {
   const fields = String(rawValue || '').split('|').map(value => value.trim());
   if (fields.length < 4) return null;
   const [productCode, serialRaw, typeCode, model] = fields;
-  if (!/^886661\d{6}$/.test(productCode) || !/^\d{7,12}$/.test(serialRaw)
-      || (!/^M[A-Z0-9]{2,3}[-\d]/i.test(typeCode) && !window.MPEBatteryCart?.eligible(normalizePN(typeCode))) || !/^[A-Z]{2,4}\s+\d/i.test(model)) return null;
+  if (!/^886661\d{6}$/.test(productCode) || !/^\d{7,12}$/.test(serialRaw) || !/^[A-Z]{2,4}\s+\d/i.test(model)) return null;
+  // A set label can omit the US suffix that Master keeps on the carton.
+  const setParts = /^M[A-Z0-9]{2,3}[-\d]/i.test(typeCode) ? null :
+    lookupScanParts(typeCode).filter(p => /^stihl$/i.test(p.make) && window.MPEBatteryCart?.eligible(normalizePN(p.pn)));
+  if (setParts && !setParts.length && !window.MPEBatteryCart?.eligible(normalizePN(typeCode))) return null;
   const serial = canonicalSerialNumber(serialRaw);
   const mappedPN = partCodeMap[canonicalScannedCode(productCode)] || '';
   let candidates = mappedPN ? exactScanParts(mappedPN) : exactScanParts(productCode);
-  if (!candidates.length) candidates = exactScanParts(typeCode);
+  if (!candidates.length) candidates = setParts || exactScanParts(typeCode);
   if (!candidates.length) candidates = unitSerialCandidates(serial);
   if (!candidates.length) candidates = stihlUnitModelParts(model);
   if (candidates.length > 1) {
@@ -3933,23 +3938,27 @@ function appendSerialToMatchingUnitRow(part, serial) {
   if (!_embeddedEdit && openRow === null && (window.MPEBatteryCart?.hasTool(pn) ||
       (window.MPEBatteryCart?.active && window.MPEBatteryCart.isComponent(pn)))) return null;
 
-  let fields = Array.from(tbody.querySelectorAll(`tr[data-sn-for="${targetRow}"] .sn-input`));
-  let field = fields.find(input => !input.value.trim());
   let qty = parseInt(document.getElementById(`qty-${targetRow}`)?.value, 10) || 1;
-  if (!field) {
+  if (openRow === null) {
     if (_embeddedEdit) return { row: targetRow, qty, full: true };   // History edit: a scan never raises a saved quantity
     qty = setRowQuantity(targetRow, qty + 1);
-    fields = Array.from(tbody.querySelectorAll(`tr[data-sn-for="${targetRow}"] .sn-input`));
-    field = fields.find(input => !input.value.trim());
   }
-  if (!field) return null;
+  if (!fillOpenScanSerial(targetRow,value)) return null;
+  return { row: targetRow, qty, duplicate: false };
+}
+
+// Set confirmations share the scanner's fill path, without increasing quantity.
+function fillOpenScanSerial(targetRow,value) {
+  const field = Array.from(tbody.querySelectorAll(`tr[data-sn-for="${targetRow}"] .sn-input`))
+    .find(input => !input.value.trim());
+  if (!field) return false;
   field.value = value;
   rememberLatestScannedSaleRow(targetRow);
   markScanOriginRow(targetRow);
   if (pendingUnitSerialRow === targetRow && !rowNeedsUnitSerial(targetRow)) pendingUnitSerialRow = null;
   updateSummary();
   revealScannedResult(targetRow);
-  return { row: targetRow, qty, duplicate: false };
+  return true;
 }
 
 // Repeated scans of an ordinary item belong on the same sale line. Package
@@ -4359,7 +4368,10 @@ function _acceptDecodedScan(rawValue, format, options = {}) {
     pendingUnitSerialRow = waiting.length === 1 ? waiting[0] : null;
   }
   const result = resolveScannedValue(raw);
-  const scannedSerial = result.serial || (unitSerialCandidates(raw).length ||
+  const serialMatches = result.serial ? [] : unitSerialCandidates(raw);
+  const unmatchedSetNumber = window.MPEBatteryCart?.active && /^\d{9}$/.test(raw) &&
+    !result.candidates.length && !result.mappedPN && !serialMatches.length && !serialNumberMap[raw];
+  const scannedSerial = result.serial || (serialMatches.length || unmatchedSetNumber ||
     (likelySecondUnitSerial(raw) && !result.candidates.length) ? raw : '');   // any serial-shaped scan: never the same serial twice (Trevor, 2026-11-22)
   if (scannedSerial) {
     const key = canonicalSerialNumber(scannedSerial);
@@ -4412,7 +4424,22 @@ function _acceptDecodedScan(rawValue, format, options = {}) {
     });
     return;
   }
-  const serialCandidates = unitSerialCandidates(raw).filter(part => part.warranty);
+  const serialCandidates = serialMatches.filter(part => part.warranty);
+  // A single carton can have an undifferentiated list of tool and battery serials.
+  // Only split sets need a choice. A pack of identical batteries still identifies the part.
+  const mixedKit = serialMatches.length === 1 && multiSerials.has(canonicalSerialNumber(raw)) &&
+    window.MPEBatteryCart?.serialRecipe(serialMatches[0]);
+  if ((unmatchedSetNumber || mixedKit) && window.MPEBatteryCart.holdSerial(raw, mixedKit)) {
+    playScanBeep(false);
+    setScanStatus('Choose the item for SN ' + raw, 'warn');
+    return;
+  }
+  if (mixedKit) {
+    const choices = [mixedKit.tool, mixedKit.battery].flatMap(exactScanParts).filter(p => /^stihl$/i.test(p.make));
+    return saveScanForReview(raw, format, choices, {serial:raw});
+  }
+  if (serialMatches.length === 1 && !serialCandidates.length && /^stihl$/i.test(serialMatches[0].make) &&
+      window.MPEBatteryCart?.claim(serialMatches[0], raw)) return;
   if (result.candidates.length === 0 && rowNeedsUnitSerial(pendingUnitSerialRow) && likelySecondUnitSerial(raw)) {
     const waitingPN = pendingUnitPN();
     const compatible = (!window.MPEBatteryCart?.tracking && serialCandidates.length === 0) || serialCandidates.some(part => normalizePN(part.pn) === waitingPN);
