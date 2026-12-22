@@ -100,7 +100,16 @@ window.MPEBatteryCart = (() => {
     }).sort((a,b) => a.s.sequence - b.s.sequence);
   }
   // A factory set may have only the tool in STIHL's delivery records.
-  // A bare nine-digit number is never enough to decide which item it labels.
+  // Unlisted numbers belong to the battery in the box. Identical slots
+  // fill in order, while different battery models still need a choice.
+  function claimBoxedBattery(serial) {
+    if (_embeddedEdit || !['receipt','invoice'].includes(_docType)) return false;
+    const current = rows();
+    if (current.some(x => x.s.held?.includes(serial))) return false;
+    const open = current.filter(x => x.s.included && batteries.has(x.s.pn) && rowNeedsUnitSerial(x.i));
+    if (!open.length || open.some(x => x.s.pn !== open[0].s.pn)) return false;
+    return fillOpenScanSerial(open[0].i,serial);
+  }
   const serialSlot = ({s,i}) => (s.grouped || s.included && batteries.has(s.pn)) && rowNeedsUnitSerial(i);
   const matchesSlot = (pn,r) => !r || tools.get(pn)?.set === r.set ||
     pn === r.battery || (ap.has(pn) && ap.has(r.battery));
@@ -465,7 +474,7 @@ window.MPEBatteryCart = (() => {
     if (pending) window.MPESetPicker?.showPending();
     return pending;
   }
-  return {bind,reset,restore,snapshot,refresh,markManual,blocked,direct,charger,claim,serialRecipe,unsold,holdSerial,
+  return {bind,reset,restore,snapshot,refresh,markManual,blocked,direct,charger,claim,serialRecipe,unsold,holdSerial,claimBoxedBattery,
     get tracking(){return tracking;}, eligible:pn => tools.has(pn) || !!kitFor(pn) || component(pn),
     get active(){return active;}, get questions(){return questions;},
     set loading(value){loading = value;},
