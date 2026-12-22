@@ -652,10 +652,20 @@
   async function addPayLink(h, r, paymentOptions) {
     if (!L.canRequestPayLink(r)) return { ok: false, message: 'Check the remaining balance before adding a link.' };
     let out;
-    try { out = await h.helcim.payLink({ paymentOptions, txnId: r.txnId, number: r.number, total: Number(r.balance), name: s(r.name).slice(0, 120), company: s(r.company).slice(0, 120) }); } // main rejects bad input (thrown): caught below
+    const useRequest = h.helcim.canPaymentRequest === true;
+    if (useRequest) {
+      const fresh = await verifyPayLinkInvoice(h, r, '', { enabled: true, ...paymentOptions });
+      if (fresh.link) return { ok: false, message: 'A link already exists. Reopen Email to change it.' };
+    }
+    try { out = await h.helcim.payLink({ ...(useRequest ? { paymentRequest: true } : {}), paymentOptions, txnId: r.txnId, number: r.number, total: Number(r.balance), name: s(r.name).slice(0, 120), company: s(r.company).slice(0, 120) }); } // main rejects bad input (thrown): caught below
     catch (_) { out = null; }
-    if (!out || !out.ok || !s(out.url)) return { ok: false, message: s(out && out.message) || 'Helcim did not answer. Try again.' };
-    await h.appendPaymentRows([L.buildMarkRow({ kind: 'paylink', linkTotal: r.total, linkBalance: r.balance, paymentOptions, txnId: r.txnId, invoice_number: r.number, note: `${out.url}|${out.helcimInvoiceId}`, place: h.place || '' })]);
+    if (!out || !out.ok || !s(out.url) || (useRequest && (!out.paymentRequest || !out.helcimInvoiceId))) return { ok: false, message: s(out && out.message) || 'Helcim did not answer. Try again.' };
+    if (useRequest) {
+      const fresh = await verifyPayLinkInvoice(h, r, '', { enabled: true, ...paymentOptions });
+      if (fresh.link && fresh.link.url !== out.url) throw new Error('A link was added on another register. Reopen Email.');
+      if (fresh.link) return { ok: true, url: out.url };
+    }
+    await h.appendPaymentRows([L.buildMarkRow({ kind: 'paylink', paymentRequest: useRequest, linkTotal: r.total, linkBalance: r.balance, paymentOptions, txnId: r.txnId, invoice_number: r.number, note: `${out.url}|${out.helcimInvoiceId}`, place: h.place || '' })]);
     return { ok: true, url: out.url };
   }
 
@@ -664,16 +674,17 @@
     const { live, link } = await verifyPayLinkInvoice(h, r, url, settings);
     if (!h.helcim?.canReplaceLink || !url || !link?.helcimInvoiceId) throw new Error('Reopen Email to check the old link.');
     const revision = link.revision || 1;
-    const out = await h.helcim.payLink({ number: live.number, txnId: live.txnId, total: live.balance, paymentOptions,
+    const useRequest = h.helcim.canPaymentRequest === true;
+    const out = await h.helcim.payLink({ ...(useRequest ? { paymentRequest: true } : {}), number: live.number, txnId: live.txnId, total: live.balance, paymentOptions,
       name: s(live.name).slice(0, 120), company: s(live.company).slice(0, 120),
-      linkAction: { kind: 'replace', id: link.helcimInvoiceId, revision, ...(confirmId ? { confirmId } : {}),
+      linkAction: { kind: 'replace', id: link.helcimInvoiceId, revision, ...(link.paymentRequest ? { fromRequest: true } : {}), ...(confirmId ? { confirmId } : {}),
         ...(cancelOld === true && !confirmId && h.helcim.canCancelAndReplace === true ? { cancelOld: true, url } : {}) } });
-    if (out?.confirmId) return { confirmId: out.confirmId, number: out.number };
-    if (!out?.ok || !out.url || out.url === url || !out.helcimInvoiceId || out.helcimInvoiceId === link.helcimInvoiceId)
+    if (!useRequest && out?.confirmId) return { confirmId: out.confirmId, number: out.number };
+    if (!out?.ok || (useRequest && !out.paymentRequest) || !out.url || out.url === url || !out.helcimInvoiceId || out.helcimInvoiceId === link.helcimInvoiceId)
       throw new Error(out?.message || 'Helcim did not return a new link.');
     const fresh = await verifyPayLinkInvoice(h, r, url, settings);
     if (fresh.link.helcimInvoiceId !== link.helcimInvoiceId) throw new Error('The link changed. Reopen Email.');
-    await h.appendPaymentRows([L.buildMarkRow({ kind: 'paylink', linkRevision: revision + 1, linkTotal: live.total,
+    await h.appendPaymentRows([L.buildMarkRow({ kind: 'paylink', paymentRequest: useRequest, linkRevision: revision + 1, linkTotal: live.total,
       linkBalance: live.balance, paymentOptions, txnId: live.txnId, invoice_number: live.number,
       note: out.url + '|' + out.helcimInvoiceId, place: h.place || '' })]);
     return { url: out.url, revision: revision + 1 };
@@ -684,7 +695,7 @@
     const { link, live } = checked;
     if (!link?.paymentOptions) return;
     const out = await h.helcim.payLink({ number: live.number, txnId: live.txnId, total: live.balance, paymentOptions: link.paymentOptions,
-      linkAction: { kind: 'check', id: link.helcimInvoiceId, revision: link.revision || 1 } });
+      linkAction: { kind: 'check', id: link.helcimInvoiceId, revision: link.revision || 1, ...(link.paymentRequest ? { fromRequest: true } : {}) } });
     if (!out?.ok || out.url !== link.url || out.helcimInvoiceId !== link.helcimInvoiceId)
       throw new Error(out?.message || 'The payment link changed. Check it in Helcim.');
   }

@@ -208,16 +208,20 @@
       const box = (key, title, checked, locked) =>
         `<label><input type="checkbox" data-method="${key}"${checked ? ' checked' : ''}${locked ? ' disabled' : ''}>${title}</label>`;
       const locked = !!activeUrl && (!replacing || !!pending), hosted = pl.hostedOptions;
+      const lockMethods = busy || (locked && !pl.canPaymentRequest);
       $('[data-a=send]').disabled = !!opts.cannotSend || !!replacing || busy;
       $('[data-a=save]').disabled = !!replacing || busy;
       const matches = hosted && !!hosted.ach === !!methods.ach && !!hosted.card === !!methods.card;
       const explanation = !methods.ach && !methods.card ? 'Choose a payment method.'
+        : pl.canPaymentRequest ? ''
         : !hosted ? 'Confirm the Helcim invoice methods in POS Settings.'
         : !matches ? 'Match the payment methods in Helcim and POS Settings before adding a link.' : '';
       const amount = pl.balance > 0 ? ' for ' + Number(pl.balance).toLocaleString('en-US', { style: 'currency', currency: 'USD' }) : '';
       const action = (key, text, disabled = false) => '<button type="button" class="btn" data-a="' + key + '"' +
         (busy || disabled ? ' disabled' : '') + '>' + esc(text) + '</button>';
-      const step = !replacing ? '' : pending
+      const step = !replacing ? '' : pl.canPaymentRequest
+        ? (!methods.ach && !methods.card ? explanation : 'Cancel the old link and create a new one for ' + methodName() + '.')
+        : pending
         ? 'Helcim → Invoicing → ' + pending.number + ' → Invoice details ✎ → Payment method → ' + methodName() + ' → Save.'
         : (pl.canCancelAndReplace
           ? 'Cancels only the old Helcim link for ' + paymentNumber(revision) + '. Your POS sale stays open.'
@@ -225,14 +229,14 @@
           + (matches || (!methods.ach && !methods.card) ? '' : ' Then set ' + methodName() + ' on ' + paymentNumber(revision + 1) + ' in Helcim.');
       payEl.innerHTML = box('include', 'Include payment link' + amount, included, busy || !!replacing)
         + (included ? `<div class="methods">
-          ${box('ach', 'Bank transfer (ACH)', methods.ach, busy || locked)}
-          ${box('card', 'Credit card', methods.card, busy || locked)}
-          ${box('feeSaver', 'Customer pays card fee', methods.feeSaver, busy || locked || !canChoose())}
+          ${box('ach', 'Bank transfer (ACH)', methods.ach, lockMethods)}
+          ${box('card', 'Credit card', methods.card, lockMethods)}
+          ${box('feeSaver', 'Customer pays card fee', methods.feeSaver, lockMethods || !canChoose())}
           </div>` + (replacing ? '<span class="hint" role="status">' + esc(step) + '</span>' +
             (pending ? '' : action('backlink', 'Back')) + action('newlink', busy ? 'Checking…' : pending ? 'I set ' + methodName() :
-              pl.canCancelAndReplace ? 'Cancel & replace' : 'Create new link', !methods.ach && !methods.card)
-          : locked ? `<span class="u" title="${esc(activeUrl)}">${esc(activeUrl)}</span><button type="button" class="btn" data-a="copylink">Copy</button>` + (pl.replace ? action('replace', 'Replace link') : '')
-          : `<span class="hint">${esc(explanation || paymentNote())}</span><button type="button" class="btn addlink" data-a="addlink"${busy || explanation ? ' disabled' : ''}>${busy ? 'Adding link…' : 'Add pay link'}</button>`) : '');
+              pl.canPaymentRequest ? 'Replace link' : pl.canCancelAndReplace ? 'Cancel & replace' : 'Create new link', !methods.ach && !methods.card)
+          : locked ? `<span class="u" title="${esc(activeUrl)}">${esc(activeUrl)}</span><button type="button" class="btn" data-a="copylink">Copy</button>` + (pl.replace ? action('replace', pl.canPaymentRequest ? 'New link' : 'Replace link') : '')
+          : `<span class="hint">${esc(explanation || paymentNote())}</span><button type="button" class="btn addlink" data-a="addlink"${busy || explanation ? ' disabled' : ''}>${busy ? 'Adding link…' : pl.canPaymentRequest ? 'Create link' : 'Add pay link'}</button>`) : '');
     }
     function updatePayment(out, show) {
       const here = field('message').value;
@@ -289,6 +293,7 @@
         const key = e.target.dataset.method;
         if (busy || !key) return;
         if (key === 'include') return changeInclusion(e.target.checked);
+        if (pl.canPaymentRequest && activeUrl && !replacing) replacing = { ...methods };
         methods[key] = e.target.checked;
         if (!canChoose()) methods.feeSaver = false;
         paymentControls();
@@ -309,7 +314,16 @@
       try { out = await pl.add(methods); } catch (x) { out = { error: (x && x.message) || 'That did not go through.' }; }
       busy = false;
       if (methods) {
-        if (out?.url) { activeUrl = out.url; revision = out.revision || 1; if (out.options) Object.assign(methods, out.options); updatePayment(out, true); }
+        if (out?.url) {
+          const chosen = { ...methods };
+          activeUrl = out.url; revision = out.revision || 1;
+          if (out.options) Object.assign(methods, out.options);
+          updatePayment(out, true);
+          if (pl.canPaymentRequest && pl.replace && ['ach','card','feeSaver'].some(k => methods[k] !== chosen[k])) {
+            replacing = { ...methods };
+            Object.assign(methods, chosen);
+          }
+        }
         else err(out?.error || 'Could not add the pay link.');
         paymentControls();
         return;
