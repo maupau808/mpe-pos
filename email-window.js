@@ -73,6 +73,10 @@
 .mew .pay label{display:flex;gap:6px;align-items:center;color:#202c24}
 .mew .pay input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:#24683a}
 .mew .pay .hint{flex:1;min-width:180px}
+.mew .pay .state{width:100%;font-weight:600;color:#24683a}
+.mew .pay .state.failed{color:#a02b22}
+.mew .pay .working{height:4px;width:100%;accent-color:#24683a}
+.mew .pay .btn[data-a=newlink]:enabled{background:#24683a;border-color:#24683a;color:#fff}
 .mew .pay .u{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#202c24}
 .mew .pay .btn{height:32px;padding:0 12px}
 .mew .att{font-size:13px;font-weight:600;color:#4f5d52}
@@ -204,6 +208,34 @@
     const methodName = () => methods.ach && methods.card ? 'bank transfer and card' : methods.ach ? 'ACH only' : 'card only';
     const canChoose = () => methods.ach && methods.card;
     const paymentNote = () => root.helcimPayLines('link', methods).split('\n')[1];
+    let progress = '', failure = '', ready = '', priorText = null;
+    // The old terms and URL stay out of both previews until Back or a verified replacement.
+    function holdLink() {
+      if (!pl.canPaymentRequest || !activeUrl || priorText !== null) return;
+      const message = field('message');
+      priorText = message.value;
+      message.readOnly = true;
+      const old = root.helcimPayLines(activeUrl, replacing);
+      message.value = priorText.replace(old, '').replaceAll(activeUrl, '').trimEnd();
+      preview();
+    }
+    function restoreLink() {
+      if (priorText === null) return;
+      const message = field('message');
+      message.value = priorText;
+      message.readOnly = false;
+      priorText = null;
+      preview();
+    }
+    function linkStarted() {
+      failure = ready = '';
+      if (!pl.canPaymentRequest) return () => {};
+      progress = 'Checking the invoice balance…';
+      const off = pl.onLinkProgress?.(text => {
+        if (busy && typeof text === 'string') { progress = text; paymentControls(); }
+      });
+      return () => { off?.(); progress = ''; };
+    }
     function paymentControls() {
       const box = (key, title, checked, locked) =>
         `<label><input type="checkbox" data-method="${key}"${checked ? ' checked' : ''}${locked ? ' disabled' : ''}>${title}</label>`;
@@ -219,7 +251,7 @@
       const amount = pl.balance > 0 ? ' for ' + Number(pl.balance).toLocaleString('en-US', { style: 'currency', currency: 'USD' }) : '';
       const action = (key, text, disabled = false) => '<button type="button" class="btn" data-a="' + key + '"' +
         (busy || disabled ? ' disabled' : '') + '>' + esc(text) + '</button>';
-      const step = !replacing ? '' : pl.canPaymentRequest
+      const step = !replacing || progress || failure ? '' : pl.canPaymentRequest
         ? (!methods.ach && !methods.card ? explanation : 'Cancel the old link and create a new one for ' + methodName() + '.')
         : pending
         ? 'Helcim → Invoicing → ' + pending.number + ' → Invoice details ✎ → Payment method → ' + methodName() + ' → Save.'
@@ -227,16 +259,19 @@
           ? 'Cancels only the old Helcim link for ' + paymentNumber(revision) + '. Your POS sale stays open.'
           : 'Cancel the unpaid ' + paymentNumber(revision) + ' in Helcim first. POS will check it before creating ' + paymentNumber(revision + 1) + '.')
           + (matches || (!methods.ach && !methods.card) ? '' : ' Then set ' + methodName() + ' on ' + paymentNumber(revision + 1) + ' in Helcim.');
+      const status = progress || failure || (included && !replacing ? ready : '');
       payEl.innerHTML = box('include', 'Include payment link' + amount, included, busy || !!replacing)
         + (included ? `<div class="methods">
           ${box('ach', 'Bank transfer (ACH)', methods.ach, lockMethods)}
           ${box('card', 'Credit card', methods.card, lockMethods)}
           ${box('feeSaver', 'Customer pays card fee', methods.feeSaver, lockMethods || !canChoose())}
-          </div>` + (replacing ? '<span class="hint" role="status">' + esc(step) + '</span>' +
-            (pending ? '' : action('backlink', 'Back')) + action('newlink', busy ? 'Checking…' : pending ? 'I set ' + methodName() :
+          </div>` + (status ? '<div class="state' + (failure ? ' failed' : '') + '" role="status">' + esc(status) + '</div>' : '')
+          + (progress ? '<progress class="working" aria-label="Creating payment link"></progress>' : '')
+          + (replacing ? '<span class="hint" role="status">' + esc(step) + '</span>' +
+            (pending ? '' : action('backlink', 'Back')) + action('newlink', busy ? (pl.canPaymentRequest ? 'Replacing…' : 'Checking…') : pending ? 'I set ' + methodName() :
               pl.canPaymentRequest ? 'Replace link' : pl.canCancelAndReplace ? 'Cancel & replace' : 'Create new link', !methods.ach && !methods.card)
           : locked ? `<span class="u" title="${esc(activeUrl)}">${esc(activeUrl)}</span><button type="button" class="btn" data-a="copylink">Copy</button>` + (pl.replace ? action('replace', pl.canPaymentRequest ? 'New link' : 'Replace link') : '')
-          : `<span class="hint">${esc(explanation || paymentNote())}</span><button type="button" class="btn addlink" data-a="addlink"${busy || explanation ? ' disabled' : ''}>${busy ? 'Adding link…' : pl.canPaymentRequest ? 'Create link' : 'Add pay link'}</button>`) : '');
+          : `<span class="hint">${esc(progress || failure ? '' : explanation || paymentNote())}</span><button type="button" class="btn addlink" data-a="addlink"${busy || explanation ? ' disabled' : ''}>${busy ? 'Adding link…' : pl.canPaymentRequest ? 'Create link' : 'Add pay link'}</button>`) : '');
     }
     function updatePayment(out, show) {
       const here = field('message').value;
@@ -252,13 +287,15 @@
     }
     async function newLink() {
       if (!replacing || !pl.replace || (!methods.ach && !methods.card)) return;
-      busy = true; err(''); paymentControls();
+      busy = true; err(''); holdLink();
+      const stop = linkStarted(); paymentControls();
       try {
         const chosen = { ...methods };
         const out = await pl.replace(chosen, pending?.confirmId, pl.canCancelAndReplace === true && !pending);
         if (out?.confirmId) { pending = out; return; }
         if (!out?.url || out.url === activeUrl || !out.message?.includes(out.url) || !out.pages?.[0])
           throw new Error('Reopen Email and check the new link.');
+        restoreLink();
         const oldBlock = root.helcimPayLines(activeUrl, replacing);
         const message = field('message'), here = message.value;
         if (here !== start.message && here.includes(activeUrl)) {
@@ -273,8 +310,12 @@
         activeUrl = out.url; revision = out.revision;
         replacing = null; pending = null;
         updatePayment(out, true);
-      } catch (ex) { err(ex.message || 'Could not replace this link.'); }
-      finally { busy = false; paymentControls(); }
+        if (pl.canPaymentRequest) ready = 'New link ready for ' + methodName() + '.';
+      } catch (ex) {
+        const reason = ex.message || 'Could not replace this link.';
+        if (pl.canPaymentRequest) failure = 'No new link attached. ' + reason;
+        else err(reason);
+      } finally { stop(); busy = false; paymentControls(); }
     }
     async function changeInclusion(show) {
       if (!activeUrl) { included = show; paymentControls(); return; }
@@ -292,8 +333,10 @@
       payEl.addEventListener('change', e => {
         const key = e.target.dataset.method;
         if (busy || !key) return;
+        failure = ready = '';
         if (key === 'include') return changeInclusion(e.target.checked);
         if (pl.canPaymentRequest && activeUrl && !replacing) replacing = { ...methods };
+        if (replacing) holdLink();
         methods[key] = e.target.checked;
         if (!canChoose()) methods.feeSaver = false;
         paymentControls();
@@ -310,8 +353,10 @@
     async function addLink(btn) {
       busy = true; err(''); btn.disabled = true; btn.textContent = 'Adding link…';
       let out;
+      const stop = methods && linkStarted();
       if (methods) paymentControls();
       try { out = await pl.add(methods); } catch (x) { out = { error: (x && x.message) || 'That did not go through.' }; }
+      if (stop) stop();
       busy = false;
       if (methods) {
         if (out?.url) {
@@ -322,8 +367,10 @@
           if (pl.canPaymentRequest && pl.replace && ['ach','card','feeSaver'].some(k => methods[k] !== chosen[k])) {
             replacing = { ...methods };
             Object.assign(methods, chosen);
-          }
+            holdLink();
+          } else if (pl.canPaymentRequest) ready = 'Link ready for ' + methodName() + '.';
         }
+        else if (pl.canPaymentRequest) failure = 'No link attached. ' + (out?.error || 'Try again.');
         else err(out?.error || 'Could not add the pay link.');
         paymentControls();
         return;
@@ -353,7 +400,7 @@
       function finish(result) { root.removeEventListener('resize', scale); d.close(); d.remove(); resolve(result); }
       function tryClose() {
         if (busy) return;
-        if (JSON.stringify(values()) !== clean && !root.confirm('Close without saving your changes? Press Save draft first to keep them.')) return;
+        if (JSON.stringify({ ...values(), message: priorText ?? field('message').value }) !== clean && !root.confirm('Close without saving your changes? Press Save draft first to keep them.')) return;
         finish(null);
       }
       d.addEventListener('cancel', e => { e.preventDefault(); tryClose(); });
@@ -367,10 +414,13 @@
         if (a === 'close') tryClose();
         if (a === 'replace' && pl?.replace && activeUrl && included) {
           replacing = { ...methods };
+          failure = ready = '';
+          holdLink();
           err(''); paymentControls();
           return;
         }
         if (a === 'backlink' && replacing && !pending) {
+          restoreLink(); failure = ready = '';
           Object.assign(methods, replacing); replacing = null; pending = null;
           err(''); paymentControls();
           return;

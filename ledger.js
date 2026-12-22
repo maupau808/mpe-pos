@@ -1927,25 +1927,29 @@
           return { message: next.message, pages: next.pages };
         };
         const verifyBalance = () => K.verifyPayLinkInvoice(host(), r, current, settings);
+        // A fast close and reopen must see this link, even if the History read is slow.
+        const confirmLink = async url => {
+          if (!await load(true) || rawLink(r) !== url)
+            throw new Error('The new link could not be confirmed in History. Reopen Email before sending.');
+          current = url;
+        };
         const add = async paymentOptions => {
           const { live } = await verifyBalance();
           const out = await addPayLink(host(), live, paymentOptions);
           if (!out.ok) return { error: out.message };
-          current = out.url;
-          load(true);
+          await confirmLink(out.url);
           return { url: current, ...await setIncluded(true, paymentOptions) };
         };
         const replace = host().helcim?.canReplaceLink ? async (methods, confirmId, cancelOld) => {
           const out = await K.replacePayLink(host(), r, current, settings, methods, confirmId, cancelOld);
           if (!out.url) return out;
           const draft = await setIncluded(true, methods, out.url);
-          current = out.url;
-          load(true);
+          await confirmLink(out.url);
           return { ...out, ...draft };
         } : null;
         const tok = !url && canAdd && !options ? await host().emailPrepare(r, request, PAY_TOKEN) : null;
         const payLink = emailPayLink(r, url, canAdd, { plain: prep.message, token: tok && tok.message }, add);
-        if (payLink) Object.assign(payLink, { replace, canPaymentRequest: host().helcim?.canPaymentRequest === true, canCancelAndReplace: host().helcim?.canCancelAndReplace === true, number: r.number, revision: url && linkMark(r)?.revision || 1, balance: r.balance < r.total ? r.balance : null, options, hostedOptions, autoInclude: !!settings?.autoInclude, setIncluded });
+        if (payLink) Object.assign(payLink, { replace, onLinkProgress: host().helcim?.onLinkProgress, canPaymentRequest: host().helcim?.canPaymentRequest === true, canCancelAndReplace: host().helcim?.canCancelAndReplace === true, number: r.number, revision: url && linkMark(r)?.revision || 1, balance: r.balance < r.total ? r.balance : null, options, hostedOptions, autoInclude: !!settings?.autoInclude, setIncluded });
         st.busy = ''; draw();
         const out = await root.MPEEmailWindow.open({ ...prep, pages: prep.pages || (st.pages || []).slice(0, 1), key: r.txnId, heading: `Email ${KIND_LABEL[r.kind].toLowerCase()} ${r.number}`,
           cannotSend: prep.canSend ? '' : 'This app needs its update before it can send. The update installs by itself when the register is idle.',
