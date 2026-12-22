@@ -627,15 +627,17 @@
     if (at < 0 || !L.transactionRowsMatch(rows.slice(at, L.transactionBlockEnd(rows, at, r.txnId)), r.fingerprint)) throw new Error('This document changed. Close and open Email again.');
     return rows;
   }
-  // Both invoice email windows check the saved document and its full unpaid balance at Add and again at Send.
+  // Both invoice email windows check the saved document and its remaining balance at Add and again at Send.
   async function verifyPayLinkInvoice(h, r, url, settings) {
     const [txnRows, paymentRows] = await Promise.all([documentUnchanged(h, r), h.readPayments()]);
     // readAll also includes local rows still waiting to sync. Never share an unverified link.
-    if (h.pendingPayments?.().some(row => row[2] === r.txnId && row[5] === 'paylink'))
-      throw new Error('The payment link is waiting to sync. Try again in a moment.');
+    const pending = h.pendingPayments?.() || [];
+    if (pending.some(row => row[2] === r.txnId || (!row[2] && row[1] === r.number)))
+      throw new Error('Invoice payments are waiting to sync. Try again in a moment.');
     const model = await L.create({ txnRows, paymentRows, yKnown: h.yKnown?.() !== false });
     const live = model.records.find(x => x.txnId === r.txnId);
-    if (!live || !L.canRequestPayLink(live) || live.number !== r.number || m2(live.total) !== m2(r.total))
+    if (!live || !L.canRequestPayLink(live) || live.number !== r.number || m2(live.total) !== m2(r.total)
+        || m2(live.balance) !== m2(r.balance) || live.paymentsLive.some(p => pending.some(row => row[0] === p.payment_id)))
       throw new Error('Invoice balance changed. Close and open Email again.');
     if (model.records.some(x => x.txnId !== r.txnId && x.kind === 'invoice' && x.number === r.number))
       throw new Error('More than one invoice has this number. Check History before adding a link.');
@@ -648,11 +650,12 @@
 
   // A request is a zero-dollar mark. Both screens wait for the same checked write before offering the link.
   async function addPayLink(h, r, paymentOptions) {
+    if (!L.canRequestPayLink(r)) return { ok: false, message: 'Check the remaining balance before adding a link.' };
     let out;
-    try { out = await h.helcim.payLink({ paymentOptions, txnId: r.txnId, number: r.number, total: Number(r.total), name: s(r.name).slice(0, 120), company: s(r.company).slice(0, 120) }); } // main rejects bad input (thrown): caught below
+    try { out = await h.helcim.payLink({ paymentOptions, txnId: r.txnId, number: r.number, total: Number(r.balance), name: s(r.name).slice(0, 120), company: s(r.company).slice(0, 120) }); } // main rejects bad input (thrown): caught below
     catch (_) { out = null; }
     if (!out || !out.ok || !s(out.url)) return { ok: false, message: s(out && out.message) || 'Helcim did not answer. Try again.' };
-    await h.appendPaymentRows([L.buildMarkRow({ kind: 'paylink', linkTotal: r.total, paymentOptions, txnId: r.txnId, invoice_number: r.number, note: `${out.url}|${out.helcimInvoiceId}`, place: h.place || '' })]);
+    await h.appendPaymentRows([L.buildMarkRow({ kind: 'paylink', linkTotal: r.total, linkBalance: r.balance, paymentOptions, txnId: r.txnId, invoice_number: r.number, note: `${out.url}|${out.helcimInvoiceId}`, place: h.place || '' })]);
     return { ok: true, url: out.url };
   }
 

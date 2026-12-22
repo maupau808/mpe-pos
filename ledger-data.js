@@ -384,7 +384,9 @@
     const flags = m.kind === 'paylink' && m.paymentOptions ? '_methods_' + ['ach', 'card', 'feeSaver'].map(k => m.paymentOptions[k] ? 1 : 0).join('') : '';
     // The sale tab can be saved again without a History edit mark. Remember the amount on new links.
     const amount = m.kind === 'paylink' && m.linkTotal > 0 ? '_cents_' + cents(m.linkTotal) : '';
-    return [id + amount + flags, s(m.invoice_number), s(m.txnId),
+    // Store the original invoice total separately from the amount requested after deposits.
+    const requested = amount && m.linkBalance != null && cents(m.linkBalance) !== cents(m.linkTotal) ? '_request_' + cents(m.linkBalance) : '';
+    return [id + requested + amount + flags, s(m.invoice_number), s(m.txnId),
       honoluluToday(at), '0.00', m.kind, m.kind === 'note' ? orderNoteText(m.note) : s(m.note), s(m.place), at, m.kind === 'due' || m.kind === 'date' || m.kind === 'note' || m.kind === 'qbo_void' ? m.kind : '', ''];
   }
   const BEFORE = 'before:';
@@ -431,9 +433,11 @@
       const key = o.txnId || o.invoice_number, bucket = out[MARKS[o.method]];
       if (o.method === 'paylink') { // newest recorded_at wins; the timeline lists each one
         const i = o.note.lastIndexOf('|'), prev = out.paylinks[key], flags = /_methods_([01]{3})$/.exec(o.payment_id);
+        const requested = /_request_(\d+)_cents_\d+(?:_methods_[01]{3})?$/.exec(o.payment_id);
         const amount = /_cents_(\d+)(?:_methods_[01]{3})?$/.exec(o.payment_id);
         if (key && i > 0 && !(prev && prev.recorded_at > o.recorded_at)) out.paylinks[key] = { url: o.note.slice(0, i), helcimInvoiceId: o.note.slice(i + 1), recorded_at: o.recorded_at,
           ...(amount ? { totalCents: Number(amount[1]) } : {}),
+          ...(requested ? { requestCents: Number(requested[1]) } : {}),
           ...(flags ? { paymentOptions: { ach: flags[1][0] === '1', card: flags[1][1] === '1', feeSaver: flags[1][2] === '1' } } : {}) };
         if (key) (out.log[key] = out.log[key] || []).push({ kind: o.method, date: o.date, at: o.recorded_at, place: o.place, note: o.note });
         continue;
@@ -448,15 +452,19 @@
   const cancelledIds = rows => new Set(Object.entries(parseMarks(rows).cancels).filter(([, c]) => c.cancelled).map(([id]) => id));
   // Card payments keep the existing cumulative ids. ACH ids follow individual transfers so a later
   // bank return reverses only that transfer. Neither a missing card nor amountPaid alone proves ACH.
-  function helcimPaymentRows(record, statusResult, allPaymentRows, place, now) {
+  function helcimPaymentRows(record, statusResult, allPaymentRows, place, now, link) {
     const review = needsLook => ({ rows: [], needsLook });
     const none = review('');
     const x = statusResult || {};
     if (!x.ok) return review(s(x.message) || 'Helcim could not be checked');
     if (s(x.invoiceNumber) !== s(record.number)) return review('Helcim number does not match');
-    if (x.amount != null && cents(x.amount) !== cents(record.total)) return review('Helcim total does not match');
+    // The original request stays fixed through partial settlements, fees and later ACH returns.
+    const requested = link?.requestCents ?? cents(record.total);
+    if (!(requested > 0 && requested <= cents(record.total)) || (link?.totalCents != null && link.totalCents !== cents(record.total))
+        || ((link || x.amount != null) && cents(x.amount) !== requested)) return review('Helcim total does not match');
     const hid = s(x.helcimInvoiceId ?? record.helcimInvoiceId), prefix = 'helcim_' + hid + '_';
     if (!hid) return review('Missing Helcim invoice ID');
+    if (link && link.helcimInvoiceId !== hid) return review('Helcim invoice ID does not match');
     const payments = parsePayments(allPaymentRows);
     const mine = payments.filter(o => o.payment_id.startsWith(prefix));
     if (mine.some(o => o.txnId !== record.txnId)) return review('Helcim payment belongs to another invoice');
@@ -474,7 +482,7 @@
     }
     if (returns.length) return { rows: returns, needsLook: 'ACH returned', returned: true };
     const prev = mine.reduce((a, o) => Math.max(a, Number(o.payment_id.slice(prefix.length)) || 0), 0);
-    const applied = Math.min(cents(Number(x.amountPaid) || 0), cents(record.total));
+    const applied = Math.min(cents(Number(x.amountPaid) || 0), requested);
     const recorded = live.filter(o => o.payment_id.startsWith(prefix + 'ach_')).reduce((v,o) => v + cents(o.amount), 0);
     const amount = applied - prev - recorded;
     const named = new Set(mine.filter(o => o.method === 'helcim_card').flatMap(o => o.note.split('.')[0].split(' ').slice(1)));
@@ -1215,10 +1223,16 @@
     const d = now - was;
     return { kind: 'difference', cents: d, text: 'Difference ' + (d > 0 ? '+' : d < 0 ? '-' : '') + usd(d) };
   }
+  // Sale and History print the same dated payments, including signed transfers to store credit.
+  const documentPayments = r => (r.paymentsLive || []).filter(p => p.amount > 0 && p.date)
+    .map(p => ({ date: p.date, amount: (p.method === 'credit_given' ? '-' : '') + (cents(p.amount) / 100).toFixed(2) }));
   const canRequestPayLink = r => r.source !== 'qbo' && r.kind === 'invoice' && FILTERS.unpaid[0](r)
-    && cents(r.total) > 0 && cents(r.balance) === cents(r.total);
+    && cents(r.balance) > 0 && cents(r.balance) <= cents(r.total);
+  const payLinkBalanceMatches = (r, link) => (link.requestCents ?? cents(r.total)) === cents(r.balance);
   function canReusePayLink(r, link, settings) {
     if (!link?.url || !canRequestPayLink(r)) return false;
+    // Legacy requests always covered the whole invoice.
+    if ((link.totalCents != null && link.totalCents !== cents(r.total)) || !payLinkBalanceMatches(r, link)) return false;
     const options = link.paymentOptions;
     if (!settings) return !options; // legacy app and legacy mark only
     return !!options && settings.enabled !== false && settings.ach === options.ach && settings.card === options.card;
@@ -1239,6 +1253,6 @@
     const txn = (after[0].rows || []).find(row => s(row && row[0]).toUpperCase() === 'TXN');
     return !txn || cents(money(txn[12])) !== cents(r.total);
   }
-  return { canRequestPayLink, canReusePayLink, includedLine, documentProduct, CREDIT_LABELS, creditKey, resolveCredit, creditBalances, creditCap, undoCredit, autoCreditRow, creditUseRow, pendingCreditMoves, refundDue, editMoney, payLinkStale, missingInfo, emailedChangedSince, isPlaceholderBuyer, transactionRowsFingerprint, transactionRowsMatch, transactionBlockEnd, transactionRowsForOrder, noteKindOf, freeNotes, DATE_MIN, dateOk, NET_DAYS, SOON_DAYS, METHODS, PAYMENT_COLUMNS, parseTransactions, parsePayments, parseMarks, cancelledIds, buildMarkRow, orderNoteText, buildPaymentRow, helcimPaymentRows,
+  return { documentPayments, payLinkBalanceMatches, canRequestPayLink, canReusePayLink, includedLine, documentProduct, CREDIT_LABELS, creditKey, resolveCredit, creditBalances, creditCap, undoCredit, autoCreditRow, creditUseRow, pendingCreditMoves, refundDue, editMoney, payLinkStale, missingInfo, emailedChangedSince, isPlaceholderBuyer, transactionRowsFingerprint, transactionRowsMatch, transactionBlockEnd, transactionRowsForOrder, noteKindOf, freeNotes, DATE_MIN, dateOk, NET_DAYS, SOON_DAYS, METHODS, PAYMENT_COLUMNS, parseTransactions, parsePayments, parseMarks, cancelledIds, buildMarkRow, orderNoteText, buildPaymentRow, helcimPaymentRows,
     buildVoidRow, beforeNote, undoRows, splitOrderDiscount, honoluluToday, factsFromRequest, documentPages, storeCreditNote, qboRecords, mergeQbo, qboEnteredThrough, qboWeek, qboMissing, COUNT_FROM, CUSTOMER_COLUMNS, MEMO_NONE, customerKey, customerPeople, namedPeople, personGone, PERSON_GONE, buildCustomerRow, parseCustomerRows, buildCustomers, livePayments, derive, filter, owedSummary, search, create };
 });

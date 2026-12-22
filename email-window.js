@@ -209,7 +209,8 @@
       const explanation = !methods.ach && !methods.card ? 'Choose a payment method.'
         : !hosted ? 'Confirm the Helcim invoice methods in POS Settings.'
         : !matches ? 'Match the payment methods in Helcim and POS Settings before adding a link.' : '';
-      payEl.innerHTML = box('include', 'Include payment link', included, busy)
+      const amount = pl.balance > 0 ? ' for ' + Number(pl.balance).toLocaleString('en-US', { style: 'currency', currency: 'USD' }) : '';
+      payEl.innerHTML = box('include', 'Include payment link' + amount, included, busy)
         + (included ? `<div class="methods">
           ${box('ach', 'Bank transfer (ACH)', methods.ach, busy || locked)}
           ${box('card', 'Credit card', methods.card, busy || locked)}

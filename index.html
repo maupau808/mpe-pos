@@ -1385,16 +1385,16 @@ function mpeLoadLib(kind) {
   <script src="ledger-numbering.js"></script>
   <script src="ledger-tab.js"></script>
   <script src="email-draft.js"></script>
-  <script src="email-window.js?v=2026.12.21.2"></script>
-  <script src="ledger-data.js?v=2026.12.21.2"></script>
-  <script src="ledger-host.js?v=2026.12.21.2"></script>
+  <script src="email-window.js?v=2026.12.21.4"></script>
+  <script src="ledger-data.js?v=2026.12.21.4"></script>
+  <script src="ledger-host.js?v=2026.12.21.4"></script>
   <script src="document-renderer.js"></script>
   <script src="shop-settings.js"></script>
   <script src="print-relay.js"></script>
-  <script src="battery-sets.js?v=2026.12.21.2"></script>
-  <script src="set-picker.js?v=2026.12.21.2"></script>
-  <script src="set-recovery.js?v=2026.12.21.2"></script>
-  <script src="battery-cart.js?v=2026.12.21.2"></script>
+  <script src="battery-sets.js?v=2026.12.21.4"></script>
+  <script src="set-picker.js?v=2026.12.21.4"></script>
+  <script src="set-recovery.js?v=2026.12.21.4"></script>
+  <script src="battery-cart.js?v=2026.12.21.4"></script>
 <script>
 // ─── CUSTOMER LIST (generated from QBO export by Playground/Archive/scripts_archive/build_customers.py) ─
 // Do not hand-edit between the markers; re-run the script to refresh.
@@ -1404,7 +1404,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.21.2';
+const POS_RELEASE = '2026.12.21.4';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -10522,11 +10522,31 @@ async function exportPdf() {
   }
 }
 
+// A saved invoice or its source quote can have payments taken in History or on another register.
+// Use them in the opening preview. Add and Send independently check that exact balance again.
+async function saleEmailPayments(request) {
+  if (request?.type !== 'invoice' || !window.mpeDesktop?.helcim?.payLink) return;
+  const id = _reprintSource?.txnId || _currentTxnId || _quoteSource?.txnId;
+  if (!id) return;
+  const L = window.MPELedgerData;
+  try {
+    const [txnRows, paymentRows] = await Promise.all([sheetsGet(TXN_SHEET), regCreditStore().readAll()]);
+    const saved = (await L.create({ txnRows, paymentRows })).records.find(r => r.txnId === id);
+    if (!saved?.paymentsLive?.length) return;
+    const payments = L.documentPayments(saved);
+    if (!_regDeposit.locked && request.payments) payments.push(...request.payments);
+    request.payments = payments;
+  } catch (_) { /* A fresh read at Add is still required. */ }
+}
+
 // The register has no saved id until the first Save, Print or Add pay link. Opening Email stays read-only.
 async function saleEmailPayLink(order, request, opened, plainPage) {
   const helcim = window.mpeDesktop?.helcim, kit = window.MPELedgerHostKit, L = window.MPELedgerData;
-  if (!helcim?.payLink || !kit?.verifyPayLinkInvoice || !plainPage || request?.type !== 'invoice'
-      || order.deposit || request.payments?.length || !(Number(request.totals.total) > 0)) return;
+  if (!helcim?.payLink || !kit?.verifyPayLinkInvoice || !plainPage || request?.type !== 'invoice') return;
+  const deposit = Math.round((order.deposit || 0) * 100), method = _regDeposit.method;
+  const paid = request.payments?.reduce((n, p) => n + Math.round(Number(p.amount) * 100), 0) ?? deposit;
+  const balance = (Math.round(Number(request.totals.total) * 100) - paid) / 100;
+  if (!(balance > 0) || paid < 0) return;
   const info = await helcim.ready().catch(() => null), settings = info?.settings;
   if (!info?.connected || !settings || settings.enabled === false) return;
   const { number } = request;
@@ -10540,14 +10560,15 @@ async function saleEmailPayLink(order, request, opened, plainPage) {
   const saleId = () => _reprintSource?.txnId || _currentTxnId;
   function unchanged() {
     if (activeDocNumber() !== number || (invoice && saleId() !== invoice.txnId)
-        || regDepositCents() || saleBlankPrice() || window.MPEBatteryCart?.blocked()
+        || regDepositCents() !== deposit || (deposit && _regDeposit.method !== method)
+        || saleBlankPrice() || window.MPEBatteryCart?.blocked()
         || historyContentFingerprint(captureOrder()) !== opened)
       throw new Error('The sale changed. Close and open Email again.');
   }
   async function verifiedInvoice() {
     unchanged();
     const ready = await helcim.ready();
-    if (!ready?.connected || ready.settings?.ach !== settings.ach || ready.settings?.card !== settings.card)
+    if (!ready?.connected || ready.settings?.enabled === false || ready.settings?.ach !== settings.ach || ready.settings?.card !== settings.card)
       throw new Error('Helcim settings changed. Close and open Email again.');
     const checked = await kit.verifyPayLinkInvoice(host, invoice, url, settings);
     unchanged();
@@ -10572,12 +10593,18 @@ async function saleEmailPayLink(order, request, opened, plainPage) {
     if (!txnId || _historyContentBaseline !== opened) throw new Error('Save the invoice changes first, then reopen Email.');
     if (_currentTxnId === txnId) await _lastPushOutcome;
     unchanged();
+    if (deposit) {
+      if (!_regDeposit.locked) throw new Error('Save the deposit first, then reopen Email.');
+      await flushRegCredit();
+      if (regCreditPending().some(row => row[2] === txnId)) throw new Error('The deposit is waiting to sync. Try again in a moment.');
+      unchanged();
+    }
     const saved = getHistory().find(entry => entry.txnId === txnId);
     if (saved?.historySyncPending || saved?.needsLook)
       throw new Error('The invoice has not synced yet. Close Email, press Save and try again.');
     const snapshot = { ...order, txnId, date: docDateOrNull(), docType: 'invoice', docNumber: number,
       fromQuote: _quoteSource || _reprintSource?.fromQuote || saved?.fromQuote };
-    invoice = { txnId, number, total: Number(request.totals.total),
+    invoice = { txnId, number, balance, total: Number(request.totals.total),
       fingerprint: L.transactionRowsFingerprint(L.transactionRowsForOrder(snapshot)) };
     const { live, link } = await verifiedInvoice();
     // A second email for this sale reuses its existing link and the methods locked to that link.
@@ -10591,7 +10618,7 @@ async function saleEmailPayLink(order, request, opened, plainPage) {
     return { url, options, ...await setIncluded(true, options) };
   }
   return {
-    canAdd: true, options: hostedOptions, hostedOptions, autoInclude: !!settings.autoInclude, add, setIncluded,
+    canAdd: true, balance: paid ? balance : null, options: hostedOptions, hostedOptions, autoInclude: !!settings.autoInclude, add, setIncluded,
     get page() { return page; },
     get savedId() { return url && invoice.txnId; },
     async beforeSend() {
@@ -10633,6 +10660,7 @@ async function emailDoc() {
     const identity = await _emailIdentity(accessToken || localStorage.getItem('gToken'));
     _emailScopeRetried = false;
     const docRequest = ledgerDocumentRequest();   // the PDF's own request: the starting message's mini invoice reads it too
+    await saleEmailPayments(docRequest);
     const templatePage = (await documentPagesFor(docRequest))?.[0] || null;   // History's layout; null: the page layout
     const docHtml = templatePage || buildEmailDocHTML(order, title, number, _pdfDateStr(now));
     const payLink = await saleEmailPayLink(order, docRequest, opened, templatePage);

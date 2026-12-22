@@ -387,7 +387,7 @@
     const cardFee = cardFeeOf(r);
     // Payment history for the totals (invoices and quotes with live payments; a credit moved off the sale keeps its sign). Never marks or voided rows.
     const payments = (r.kind === 'invoice' || r.kind === 'quote') && !isQbo(r)
-      ? (r.paymentsLive || []).filter(p => p.amount > 0 && p.date).map(p => ({ date: p.date, amount: (p.method === 'credit_given' ? '-' : '') + m2(p.amount) })) : [];
+      ? L.documentPayments(r) : [];
     const completion = new Date(r.date ? `${r.date}T12:00:00-10:00` : Date.now());
     const billing = r.street || r.city
       ? { billing_address: { lines: r.addrLines || (r.street ? [r.street] : []), city: r.city, region: regionOf(r), postal_code: r.zip, country: '' } }
@@ -466,7 +466,7 @@
       const link = fresh.marks.paylinks[r.txnId] || fresh.marks.paylinks[r.number];
       if (!link || link.helcimInvoiceId !== idOf(old)) { looks[r.txnId] = STALE_LOOK; continue; }
       const id = idOf(old), got = (res.results || {})[id];
-      const out = L.helcimPaymentRows(r, got && got.ok ? { ...got, helcimInvoiceId: id } : got || { ok: false }, fresh.rows, h.place || '', now);
+      const out = L.helcimPaymentRows(r, got && got.ok ? { ...got, helcimInvoiceId: id } : got || { ok: false }, fresh.rows, h.place || '', now, link);
       statuses[r.txnId] = '';
       if (stale(r) || L.payLinkStale(r, fresh.marks)) { looks[r.txnId] = out.rows.length || out.needsLook ? STALE_LOOK : ''; continue; }
       if (autoRecord) {
@@ -1600,7 +1600,7 @@
         r.movedText && { text: r.movedText, tone: 'ok' }, pendingIds().has(r.txnId) ? { text: 'Saved on this computer, not shared yet' } : parkedIds().has(r.txnId) && { text: 'Last change needs a look', tone: 'late' },
         qn && { text: qn, tone: r.qboRefused || r.voidRefused ? 'late' : r.voidWaiting ? 'warn' : '' }, stale ? { text: `Emailed ${fmtD(stale)}, changed since`, tone: 'warn' } : sent ? { text: `Emailed ${fmtD(sent)}` } : draft && { text: `Draft made ${fmtD(draft)}` },
         st.helcimOk && r.kind === 'invoice' && rawLink(r) && UNPAID.has(r.state) && !staleLink(r) && !linkFor(r) &&
-          { text: cents(r.balance) !== cents(r.total) ? 'Pay link withheld after partial payment' : 'Check payment methods in Helcim before adding a new link', tone: 'warn' },
+          { text: !L.payLinkBalanceMatches(r, linkMark(r)) ? 'The old pay link no longer matches the balance. Check it in Helcim.' : 'Check payment methods in Helcim before adding a new link', tone: 'warn' },
         r.kind === 'invoice' && staleLink(r) && { text: 'Pay link needs a new link: the total changed', tone: 'warn' },
         st.helcimOk && !look && st.hcStatuses[r.txnId] && { text: st.hcStatuses[r.txnId] },
         look && { text: look === STALE_LOOK ? STALE_LOOK : 'Needs a look: ' + look, tone: 'late' }].filter(Boolean);
@@ -1928,8 +1928,8 @@
         };
         const verifyBalance = () => K.verifyPayLinkInvoice(host(), r, current, settings);
         const add = async paymentOptions => {
-          await verifyBalance();
-          const out = await addPayLink(host(), r, paymentOptions);
+          const { live } = await verifyBalance();
+          const out = await addPayLink(host(), live, paymentOptions);
           if (!out.ok) return { error: out.message };
           current = out.url;
           load(true);
@@ -1937,7 +1937,7 @@
         };
         const tok = !url && canAdd && !options ? await host().emailPrepare(r, request, PAY_TOKEN) : null;
         const payLink = emailPayLink(r, url, canAdd, { plain: prep.message, token: tok && tok.message }, add);
-        if (payLink) Object.assign(payLink, { options, hostedOptions, autoInclude: !!settings?.autoInclude, setIncluded });
+        if (payLink) Object.assign(payLink, { balance: r.balance < r.total ? r.balance : null, options, hostedOptions, autoInclude: !!settings?.autoInclude, setIncluded });
         st.busy = ''; draw();
         const out = await root.MPEEmailWindow.open({ ...prep, pages: prep.pages || (st.pages || []).slice(0, 1), key: r.txnId, heading: `Email ${KIND_LABEL[r.kind].toLowerCase()} ${r.number}`,
           cannotSend: prep.canSend ? '' : 'This app needs its update before it can send. The update installs by itself when the register is idle.',
