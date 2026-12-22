@@ -659,5 +659,34 @@
     return { ok: true, url: out.url };
   }
 
-  return { documentUnchanged, verifyPayLinkInvoice, addPayLink, QBO_FILE_ID, SALE_KINDS, PENDING_KEY, MISSING_TEXT, CUST_PENDING_KEY, createPaymentsStore, createRowStore, CUST_TAB, setupPaymentsTab, toHistory, saleRequest, webEmbedSession, EMBED_READY_MS, environment, createHost, documentTools };
+  // The previous request stays in the audit trail. Only a checked, different Helcim invoice may supersede it.
+  async function replacePayLink(h, r, url, settings, paymentOptions, confirmId) {
+    const { live, link } = await verifyPayLinkInvoice(h, r, url, settings);
+    if (!h.helcim?.canReplaceLink || !url || !link?.helcimInvoiceId) throw new Error('Reopen Email to check the old link.');
+    const revision = link.revision || 1;
+    const out = await h.helcim.payLink({ number: live.number, txnId: live.txnId, total: live.balance, paymentOptions,
+      name: s(live.name).slice(0, 120), company: s(live.company).slice(0, 120),
+      linkAction: { kind: 'replace', id: link.helcimInvoiceId, revision, ...(confirmId ? { confirmId } : {}) } });
+    if (out?.confirmId) return { confirmId: out.confirmId, number: out.number };
+    if (!out?.ok || !out.url || out.url === url || !out.helcimInvoiceId || out.helcimInvoiceId === link.helcimInvoiceId)
+      throw new Error(out?.message || 'Helcim did not return a new link.');
+    const fresh = await verifyPayLinkInvoice(h, r, url, settings);
+    if (fresh.link.helcimInvoiceId !== link.helcimInvoiceId) throw new Error('The link changed. Reopen Email.');
+    await h.appendPaymentRows([L.buildMarkRow({ kind: 'paylink', linkRevision: revision + 1, linkTotal: live.total,
+      linkBalance: live.balance, paymentOptions, txnId: live.txnId, invoice_number: live.number,
+      note: out.url + '|' + out.helcimInvoiceId, place: h.place || '' })]);
+    return { url: out.url, revision: revision + 1 };
+  }
+
+  async function checkHostedLink(h, checked) {
+    if (!h.helcim?.canReplaceLink) return;
+    const { link, live } = checked;
+    if (!link?.paymentOptions) return;
+    const out = await h.helcim.payLink({ number: live.number, txnId: live.txnId, total: live.balance, paymentOptions: link.paymentOptions,
+      linkAction: { kind: 'check', id: link.helcimInvoiceId, revision: link.revision || 1 } });
+    if (!out?.ok || out.url !== link.url || out.helcimInvoiceId !== link.helcimInvoiceId)
+      throw new Error(out?.message || 'The payment link changed. Check it in Helcim.');
+  }
+
+  return { replacePayLink, checkHostedLink, documentUnchanged, verifyPayLinkInvoice, addPayLink, QBO_FILE_ID, SALE_KINDS, PENDING_KEY, MISSING_TEXT, CUST_PENDING_KEY, createPaymentsStore, createRowStore, CUST_TAB, setupPaymentsTab, toHistory, saleRequest, webEmbedSession, EMBED_READY_MS, environment, createHost, documentTools };
 });

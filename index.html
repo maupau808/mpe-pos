@@ -1385,16 +1385,16 @@ function mpeLoadLib(kind) {
   <script src="ledger-numbering.js"></script>
   <script src="ledger-tab.js"></script>
   <script src="email-draft.js"></script>
-  <script src="email-window.js?v=2026.12.21.5"></script>
-  <script src="ledger-data.js?v=2026.12.21.5"></script>
-  <script src="ledger-host.js?v=2026.12.21.5"></script>
+  <script src="email-window.js?v=2026.12.21.6"></script>
+  <script src="ledger-data.js?v=2026.12.21.6"></script>
+  <script src="ledger-host.js?v=2026.12.21.6"></script>
   <script src="document-renderer.js"></script>
   <script src="shop-settings.js"></script>
   <script src="print-relay.js"></script>
-  <script src="battery-sets.js?v=2026.12.21.5"></script>
-  <script src="set-picker.js?v=2026.12.21.5"></script>
-  <script src="set-recovery.js?v=2026.12.21.5"></script>
-  <script src="battery-cart.js?v=2026.12.21.5"></script>
+  <script src="battery-sets.js?v=2026.12.21.6"></script>
+  <script src="set-picker.js?v=2026.12.21.6"></script>
+  <script src="set-recovery.js?v=2026.12.21.6"></script>
+  <script src="battery-cart.js?v=2026.12.21.6"></script>
 <script>
 // ─── CUSTOMER LIST (generated from QBO export by Playground/Archive/scripts_archive/build_customers.py) ─
 // Do not hand-edit between the markers; re-run the script to refresh.
@@ -1404,7 +1404,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.21.5';
+const POS_RELEASE = '2026.12.21.6';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -10601,11 +10601,11 @@ async function saleEmailPayLink(order, request, opened, plainPage) {
     unchanged();
     return checked;
   }
-  async function setIncluded(on, paymentOptions) {
+  async function setIncluded(on, paymentOptions, linkUrl = url) {
     const updated = on ? { ...request, pay_link: true, pay_options: paymentOptions } : request;
     const next = on ? (await documentPagesFor(updated))?.[0] : plainPage;
     if (!next) throw new Error('Could not rebuild the invoice. Reopen Email and try again.');
-    const message = buildEmailBody({ ...order, request: updated, payLink: on ? url : '' }, DOC_TITLES.invoice, number).text;
+    const message = buildEmailBody({ ...order, request: updated, payLink: on ? linkUrl : '' }, DOC_TITLES.invoice, number).text;
     page = next;
     included = on;
     return { message, pages: [page] };
@@ -10634,7 +10634,7 @@ async function saleEmailPayLink(order, request, opened, plainPage) {
     invoice = { txnId, number, balance, total: Number(request.totals.total),
       fingerprint: L.transactionRowsFingerprint(L.transactionRowsForOrder(snapshot)) };
     const { live, link } = await verifiedInvoice();
-    // A second email for this sale reuses its existing link and the methods locked to that link.
+    // Reuse this link unless the cashier starts a replacement in the email window.
     // Older marks do not record the amount. Have Helcim check the existing invoice by number in that case.
     const reusable = link?.totalCents != null ? link : null;
     const options = link?.paymentOptions || paymentOptions;
@@ -10642,14 +10642,24 @@ async function saleEmailPayLink(order, request, opened, plainPage) {
     if (!result.url) return { error: result.message };
     unchanged();
     url = result.url;
-    return { url, options, ...await setIncluded(true, options) };
+    return { url, options, revision: link?.revision || 1, ...await setIncluded(true, options) };
   }
   return {
+    number,
+    replace: helcim.canReplaceLink ? async (methods, confirmId) => {
+      unchanged();
+      const result = await kit.replacePayLink(host, invoice, url, settings, methods, confirmId);
+      if (!result.url) return result;
+      unchanged();
+      const draft = await setIncluded(true, methods, result.url);
+      url = result.url;
+      return { ...result, ...draft };
+    } : null,
     canAdd: true, balance: paid ? balance : null, options: hostedOptions, hostedOptions, autoInclude: !!settings.autoInclude, add, setIncluded,
     get page() { return page; },
     get savedId() { return url && invoice.txnId; },
     async beforeSend() {
-      if (included) await verifiedInvoice();
+      if (included) await kit.checkHostedLink(host, await verifiedInvoice());
       else unchanged();
     },
   };

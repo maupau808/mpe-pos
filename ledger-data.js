@@ -386,7 +386,8 @@
     const amount = m.kind === 'paylink' && m.linkTotal > 0 ? '_cents_' + cents(m.linkTotal) : '';
     // Store the original invoice total separately from the amount requested after deposits.
     const requested = amount && m.linkBalance != null && cents(m.linkBalance) !== cents(m.linkTotal) ? '_request_' + cents(m.linkBalance) : '';
-    return [id + requested + amount + flags, s(m.invoice_number), s(m.txnId),
+    const revision = m.kind === 'paylink' && m.linkRevision > 1 ? '_rev_' + m.linkRevision : '';
+    return [id + revision + requested + amount + flags, s(m.invoice_number), s(m.txnId),
       honoluluToday(at), '0.00', m.kind, m.kind === 'note' ? orderNoteText(m.note) : s(m.note), s(m.place), at, m.kind === 'due' || m.kind === 'date' || m.kind === 'note' || m.kind === 'qbo_void' ? m.kind : '', ''];
   }
   const BEFORE = 'before:';
@@ -433,10 +434,12 @@
       const key = o.txnId || o.invoice_number, bucket = out[MARKS[o.method]];
       if (o.method === 'paylink') { // newest recorded_at wins; the timeline lists each one
         const i = o.note.lastIndexOf('|'), prev = out.paylinks[key], flags = /_methods_([01]{3})$/.exec(o.payment_id);
+        const revision = /_rev_(\d+)(?:_request_\d+)?_cents_\d+_methods_[01]{3}$/.exec(o.payment_id);
         const requested = /_request_(\d+)_cents_\d+(?:_methods_[01]{3})?$/.exec(o.payment_id);
         const amount = /_cents_(\d+)(?:_methods_[01]{3})?$/.exec(o.payment_id);
         if (key && i > 0 && !(prev && prev.recorded_at > o.recorded_at)) out.paylinks[key] = { url: o.note.slice(0, i), helcimInvoiceId: o.note.slice(i + 1), recorded_at: o.recorded_at,
           ...(amount ? { totalCents: Number(amount[1]) } : {}),
+          ...(revision ? { revision: Number(revision[1]) } : {}),
           ...(requested ? { requestCents: Number(requested[1]) } : {}),
           ...(flags ? { paymentOptions: { ach: flags[1][0] === '1', card: flags[1][1] === '1', feeSaver: flags[1][2] === '1' } } : {}) };
         if (key) (out.log[key] = out.log[key] || []).push({ kind: o.method, date: o.date, at: o.recorded_at, place: o.place, note: o.note });
@@ -457,7 +460,8 @@
     const none = review('');
     const x = statusResult || {};
     if (!x.ok) return review(s(x.message) || 'Helcim could not be checked');
-    if (s(x.invoiceNumber) !== s(record.number)) return review('Helcim number does not match');
+    const expectedNumber = link?.revision ? record.number + '-R' + link.revision : record.number;
+    if (s(x.invoiceNumber) !== s(expectedNumber)) return review('Helcim number does not match');
     // The original request stays fixed through partial settlements, fees and later ACH returns.
     const requested = link?.requestCents ?? cents(record.total);
     if (!(requested > 0 && requested <= cents(record.total)) || (link?.totalCents != null && link.totalCents !== cents(record.total))
@@ -1235,7 +1239,7 @@
     if ((link.totalCents != null && link.totalCents !== cents(r.total)) || !payLinkBalanceMatches(r, link)) return false;
     const options = link.paymentOptions;
     if (!settings) return !options; // legacy app and legacy mark only
-    return !!options && settings.enabled !== false && settings.ach === options.ach && settings.card === options.card;
+    return !!options && settings.enabled !== false && (link.revision > 1 || (settings.ach === options.ach && settings.card === options.card));
   }
   // R5 / A5: a pay link is stale when an edit after it changed the total. The total when the link was made is the before-rows TXN
   // total (column M) of the FIRST edit after the link; it is compared with the current total. An edit after the link with no readable

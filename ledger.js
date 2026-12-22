@@ -1917,9 +1917,9 @@
         const options = url ? linkMark(r)?.paymentOptions : hostedOptions;
         let current = url, included = !!url;
         const prep = await host().emailPrepare(r, request, url);
-        const setIncluded = async (on, paymentOptions) => {
+        const setIncluded = async (on, paymentOptions, linkUrl = current) => {
           const updated = { ...request, pay_link: on, pay_options: on ? paymentOptions : undefined };
-          const next = await host().emailPrepare(r, updated, on ? current : '');
+          const next = await host().emailPrepare(r, updated, on ? linkUrl : '');
           if (!next.pages?.[0]) next.pages = (await renderPages(updated)).slice(0, 1);
           if (!next.pages?.[0]) throw new Error('Could not rebuild the invoice.');
           prep.pages = next.pages;
@@ -1935,9 +1935,17 @@
           load(true);
           return { url: current, ...await setIncluded(true, paymentOptions) };
         };
+        const replace = host().helcim?.canReplaceLink ? async (methods, confirmId) => {
+          const out = await K.replacePayLink(host(), r, current, settings, methods, confirmId);
+          if (!out.url) return out;
+          const draft = await setIncluded(true, methods, out.url);
+          current = out.url;
+          load(true);
+          return { ...out, ...draft };
+        } : null;
         const tok = !url && canAdd && !options ? await host().emailPrepare(r, request, PAY_TOKEN) : null;
         const payLink = emailPayLink(r, url, canAdd, { plain: prep.message, token: tok && tok.message }, add);
-        if (payLink) Object.assign(payLink, { balance: r.balance < r.total ? r.balance : null, options, hostedOptions, autoInclude: !!settings?.autoInclude, setIncluded });
+        if (payLink) Object.assign(payLink, { replace, number: r.number, revision: url && linkMark(r)?.revision || 1, balance: r.balance < r.total ? r.balance : null, options, hostedOptions, autoInclude: !!settings?.autoInclude, setIncluded });
         st.busy = ''; draw();
         const out = await root.MPEEmailWindow.open({ ...prep, pages: prep.pages || (st.pages || []).slice(0, 1), key: r.txnId, heading: `Email ${KIND_LABEL[r.kind].toLowerCase()} ${r.number}`,
           cannotSend: prep.canSend ? '' : 'This app needs its update before it can send. The update installs by itself when the register is idle.',
@@ -1947,7 +1955,7 @@
             if (included) {
               if (!(await helcimReady()) || st.hcSettings?.ach !== settings?.ach || st.hcSettings?.card !== settings?.card)
                 throw new Error('Helcim settings changed. Close and open Email again.');
-              await verifyBalance();
+              await K.checkHostedLink(host(), await verifyBalance());
             } else await documentUnchanged(host(), r);
             return host().sendEmail(r, prep, f);
           } });

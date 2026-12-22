@@ -199,23 +199,36 @@
     let activeUrl = pl?.url || '', included = !!activeUrl || (saved?.paymentIncluded ?? !!pl?.autoInclude);
     // Never carry an old invoice link across an edit, a disabled integration or a new payment request.
     const savedUrl = saved?.paymentUrl;
+    let revision = pl?.revision || 1, replacing = null, pending = null;
+    const paymentNumber = n => pl.number + (n > 1 ? '-R' + n : '');
+    const methodName = () => methods.ach && methods.card ? 'bank transfer and card' : methods.ach ? 'ACH only' : 'card only';
     const canChoose = () => methods.ach && methods.card;
     const paymentNote = () => root.helcimPayLines('link', methods).split('\n')[1];
     function paymentControls() {
       const box = (key, title, checked, locked) =>
         `<label><input type="checkbox" data-method="${key}"${checked ? ' checked' : ''}${locked ? ' disabled' : ''}>${title}</label>`;
-      const locked = !!activeUrl, hosted = pl.hostedOptions;
+      const locked = !!activeUrl && (!replacing || !!pending), hosted = pl.hostedOptions;
+      $('[data-a=send]').disabled = !!opts.cannotSend || !!replacing || busy;
+      $('[data-a=save]').disabled = !!replacing || busy;
       const matches = hosted && !!hosted.ach === !!methods.ach && !!hosted.card === !!methods.card;
       const explanation = !methods.ach && !methods.card ? 'Choose a payment method.'
         : !hosted ? 'Confirm the Helcim invoice methods in POS Settings.'
         : !matches ? 'Match the payment methods in Helcim and POS Settings before adding a link.' : '';
       const amount = pl.balance > 0 ? ' for ' + Number(pl.balance).toLocaleString('en-US', { style: 'currency', currency: 'USD' }) : '';
-      payEl.innerHTML = box('include', 'Include payment link' + amount, included, busy)
+      const action = (key, text, disabled = false) => '<button type="button" class="btn" data-a="' + key + '"' +
+        (busy || disabled ? ' disabled' : '') + '>' + esc(text) + '</button>';
+      const step = !replacing ? '' : pending
+        ? 'In Helcim, open ' + pending.number + ' and save Payment method as ' + methodName() + '.'
+        : 'Cancel the unpaid ' + paymentNumber(revision) + ' in Helcim first. POS will check it before creating ' +
+          paymentNumber(revision + 1) + '.' + (matches ? '' : ' Set ' + methodName() + ' in Helcim on the new invoice.');
+      payEl.innerHTML = box('include', 'Include payment link' + amount, included, busy || !!replacing)
         + (included ? `<div class="methods">
           ${box('ach', 'Bank transfer (ACH)', methods.ach, busy || locked)}
           ${box('card', 'Credit card', methods.card, busy || locked)}
           ${box('feeSaver', 'Customer pays card fee', methods.feeSaver, busy || locked || !canChoose())}
-          </div>` + (locked ? `<span class="u" title="${esc(activeUrl)}">${esc(activeUrl)}</span><button type="button" class="btn" data-a="copylink">Copy</button>`
+          </div>` + (replacing ? '<span class="hint" role="status">' + esc(step) + '</span>' +
+            action('backlink', 'Back') + action('newlink', busy ? 'Checking…' : pending ? 'I set ' + methodName() : 'Create new link', !methods.ach && !methods.card)
+          : locked ? `<span class="u" title="${esc(activeUrl)}">${esc(activeUrl)}</span><button type="button" class="btn" data-a="copylink">Copy</button>` + (pl.replace ? action('replace', 'Replace link') : '')
           : `<span class="hint">${esc(explanation || paymentNote())}</span><button type="button" class="btn addlink" data-a="addlink"${busy || explanation ? ' disabled' : ''}>${busy ? 'Adding link…' : 'Add pay link'}</button>`) : '');
     }
     function updatePayment(out, show) {
@@ -229,6 +242,32 @@
       if (out.pages) pages.forEach((f, i) => { if (out.pages[i]) f.srcdoc = out.pages[i]; });
       included = show;
       preview();
+    }
+    async function newLink() {
+      if (!replacing || !pl.replace || (!methods.ach && !methods.card)) return;
+      busy = true; err(''); paymentControls();
+      try {
+        const chosen = { ...methods };
+        const out = await pl.replace(chosen, pending?.confirmId);
+        if (out?.confirmId) { pending = out; return; }
+        if (!out?.url || out.url === activeUrl || !out.message?.includes(out.url) || !out.pages?.[0])
+          throw new Error('Reopen Email and check the new link.');
+        const oldBlock = root.helcimPayLines(activeUrl, replacing);
+        const message = field('message'), here = message.value;
+        if (here !== start.message && here.includes(activeUrl)) {
+          const freshBlock = root.helcimPayLines(out.url, chosen);
+          if (here.includes(oldBlock)) message.value = here.replace(oldBlock, () => freshBlock).replaceAll(activeUrl, out.url);
+          else {
+            // Keep unrelated edits. Never guess which manually edited payment terms are still correct.
+            message.value = here.replaceAll(activeUrl, '').trimEnd() + '\n\n' + freshBlock;
+            err('Review your edited payment instructions before sending.');
+          }
+        }
+        activeUrl = out.url; revision = out.revision;
+        replacing = null; pending = null;
+        updatePayment(out, true);
+      } catch (ex) { err(ex.message || 'Could not replace this link.'); }
+      finally { busy = false; paymentControls(); }
     }
     async function changeInclusion(show) {
       if (!activeUrl) { included = show; paymentControls(); return; }
@@ -267,7 +306,7 @@
       try { out = await pl.add(methods); } catch (x) { out = { error: (x && x.message) || 'That did not go through.' }; }
       busy = false;
       if (methods) {
-        if (out?.url) { activeUrl = out.url; if (out.options) Object.assign(methods, out.options); updatePayment(out, true); }
+        if (out?.url) { activeUrl = out.url; revision = out.revision || 1; if (out.options) Object.assign(methods, out.options); updatePayment(out, true); }
         else err(out?.error || 'Could not add the pay link.');
         paymentControls();
         return;
@@ -309,6 +348,18 @@
         if (!a || busy) return;
         if (a === 'ccbcc') { showCc(true); field('cc').focus(); }
         if (a === 'close') tryClose();
+        if (a === 'replace' && pl?.replace && activeUrl && included) {
+          replacing = { ...methods };
+          err(''); paymentControls();
+          return;
+        }
+        if (a === 'backlink' && replacing) {
+          Object.assign(methods, replacing); replacing = null; pending = null;
+          err(''); paymentControls();
+          return;
+        }
+        if (a === 'newlink') return newLink();
+        if (replacing) return;
         if (a === 'addlink') await addLink(e.target.closest('[data-a]'));
         if (a === 'copylink') { const b = e.target.closest('[data-a]'); try { await root.navigator.clipboard.writeText(payEl.querySelector('.u').title); b.textContent = 'Copied'; } catch (_) { b.textContent = 'Select and copy'; } }
         if (a === 'restart') { fill(start); picksOn(); showCc(false); if (opts.key) dropSaved(opts.key); savedNote(0); clean = JSON.stringify(values()); preview(); }
