@@ -660,13 +660,14 @@
   }
 
   // The previous request stays in the audit trail. Only a checked, different Helcim invoice may supersede it.
-  async function replacePayLink(h, r, url, settings, paymentOptions, confirmId) {
+  async function replacePayLink(h, r, url, settings, paymentOptions, confirmId, cancelOld) {
     const { live, link } = await verifyPayLinkInvoice(h, r, url, settings);
     if (!h.helcim?.canReplaceLink || !url || !link?.helcimInvoiceId) throw new Error('Reopen Email to check the old link.');
     const revision = link.revision || 1;
     const out = await h.helcim.payLink({ number: live.number, txnId: live.txnId, total: live.balance, paymentOptions,
       name: s(live.name).slice(0, 120), company: s(live.company).slice(0, 120),
-      linkAction: { kind: 'replace', id: link.helcimInvoiceId, revision, ...(confirmId ? { confirmId } : {}) } });
+      linkAction: { kind: 'replace', id: link.helcimInvoiceId, revision, ...(confirmId ? { confirmId } : {}),
+        ...(cancelOld === true && !confirmId && h.helcim.canCancelAndReplace === true ? { cancelOld: true, url } : {}) } });
     if (out?.confirmId) return { confirmId: out.confirmId, number: out.number };
     if (!out?.ok || !out.url || out.url === url || !out.helcimInvoiceId || out.helcimInvoiceId === link.helcimInvoiceId)
       throw new Error(out?.message || 'Helcim did not return a new link.');

@@ -218,16 +218,19 @@
       const action = (key, text, disabled = false) => '<button type="button" class="btn" data-a="' + key + '"' +
         (busy || disabled ? ' disabled' : '') + '>' + esc(text) + '</button>';
       const step = !replacing ? '' : pending
-        ? 'In Helcim, open ' + pending.number + ' and save Payment method as ' + methodName() + '.'
-        : 'Cancel the unpaid ' + paymentNumber(revision) + ' in Helcim first. POS will check it before creating ' +
-          paymentNumber(revision + 1) + '.' + (matches ? '' : ' Set ' + methodName() + ' in Helcim on the new invoice.');
+        ? 'Helcim → Invoicing → ' + pending.number + ' → Invoice details ✎ → Payment method → ' + methodName() + ' → Save.'
+        : (pl.canCancelAndReplace
+          ? 'Cancels only the old Helcim link for ' + paymentNumber(revision) + '. Your POS sale stays open.'
+          : 'Cancel the unpaid ' + paymentNumber(revision) + ' in Helcim first. POS will check it before creating ' + paymentNumber(revision + 1) + '.')
+          + (matches || (!methods.ach && !methods.card) ? '' : ' Then set ' + methodName() + ' on ' + paymentNumber(revision + 1) + ' in Helcim.');
       payEl.innerHTML = box('include', 'Include payment link' + amount, included, busy || !!replacing)
         + (included ? `<div class="methods">
           ${box('ach', 'Bank transfer (ACH)', methods.ach, busy || locked)}
           ${box('card', 'Credit card', methods.card, busy || locked)}
           ${box('feeSaver', 'Customer pays card fee', methods.feeSaver, busy || locked || !canChoose())}
           </div>` + (replacing ? '<span class="hint" role="status">' + esc(step) + '</span>' +
-            action('backlink', 'Back') + action('newlink', busy ? 'Checking…' : pending ? 'I set ' + methodName() : 'Create new link', !methods.ach && !methods.card)
+            (pending ? '' : action('backlink', 'Back')) + action('newlink', busy ? 'Checking…' : pending ? 'I set ' + methodName() :
+              pl.canCancelAndReplace ? 'Cancel & replace' : 'Create new link', !methods.ach && !methods.card)
           : locked ? `<span class="u" title="${esc(activeUrl)}">${esc(activeUrl)}</span><button type="button" class="btn" data-a="copylink">Copy</button>` + (pl.replace ? action('replace', 'Replace link') : '')
           : `<span class="hint">${esc(explanation || paymentNote())}</span><button type="button" class="btn addlink" data-a="addlink"${busy || explanation ? ' disabled' : ''}>${busy ? 'Adding link…' : 'Add pay link'}</button>`) : '');
     }
@@ -248,7 +251,7 @@
       busy = true; err(''); paymentControls();
       try {
         const chosen = { ...methods };
-        const out = await pl.replace(chosen, pending?.confirmId);
+        const out = await pl.replace(chosen, pending?.confirmId, pl.canCancelAndReplace === true && !pending);
         if (out?.confirmId) { pending = out; return; }
         if (!out?.url || out.url === activeUrl || !out.message?.includes(out.url) || !out.pages?.[0])
           throw new Error('Reopen Email and check the new link.');
@@ -353,7 +356,7 @@
           err(''); paymentControls();
           return;
         }
-        if (a === 'backlink' && replacing) {
+        if (a === 'backlink' && replacing && !pending) {
           Object.assign(methods, replacing); replacing = null; pending = null;
           err(''); paymentControls();
           return;

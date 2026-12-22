@@ -1935,8 +1935,8 @@
           load(true);
           return { url: current, ...await setIncluded(true, paymentOptions) };
         };
-        const replace = host().helcim?.canReplaceLink ? async (methods, confirmId) => {
-          const out = await K.replacePayLink(host(), r, current, settings, methods, confirmId);
+        const replace = host().helcim?.canReplaceLink ? async (methods, confirmId, cancelOld) => {
+          const out = await K.replacePayLink(host(), r, current, settings, methods, confirmId, cancelOld);
           if (!out.url) return out;
           const draft = await setIncluded(true, methods, out.url);
           current = out.url;
@@ -1945,7 +1945,7 @@
         } : null;
         const tok = !url && canAdd && !options ? await host().emailPrepare(r, request, PAY_TOKEN) : null;
         const payLink = emailPayLink(r, url, canAdd, { plain: prep.message, token: tok && tok.message }, add);
-        if (payLink) Object.assign(payLink, { replace, number: r.number, revision: url && linkMark(r)?.revision || 1, balance: r.balance < r.total ? r.balance : null, options, hostedOptions, autoInclude: !!settings?.autoInclude, setIncluded });
+        if (payLink) Object.assign(payLink, { replace, canCancelAndReplace: host().helcim?.canCancelAndReplace === true, number: r.number, revision: url && linkMark(r)?.revision || 1, balance: r.balance < r.total ? r.balance : null, options, hostedOptions, autoInclude: !!settings?.autoInclude, setIncluded });
         st.busy = ''; draw();
         const out = await root.MPEEmailWindow.open({ ...prep, pages: prep.pages || (st.pages || []).slice(0, 1), key: r.txnId, heading: `Email ${KIND_LABEL[r.kind].toLowerCase()} ${r.number}`,
           cannotSend: prep.canSend ? '' : 'This app needs its update before it can send. The update installs by itself when the register is idle.',
