@@ -332,7 +332,13 @@
     }
     if (payEl && methods) {
       paymentControls();
-      if (saved?.paymentIncluded === false && activeUrl && savedUrl === activeUrl) changeInclusion(false);
+      // POS can finish attaching a link after this draft was saved. Restore the
+      // cashier's note and explicit choice without inserting a second pay URL.
+      if (activeUrl && saved?.paymentIncluded === false && (!savedUrl || savedUrl === activeUrl)) changeInclusion(false);
+      if (activeUrl && saved?.paymentIncluded === true && !savedUrl &&
+          !field('message').value.includes(activeUrl) && !/\.myhelcim\.com\/order\//i.test(field('message').value)) {
+        updatePayment({ message: start.message }, true);
+      }
       payEl.addEventListener('change', e => {
         const key = e.target.dataset.method;
         if (busy || !key) return;

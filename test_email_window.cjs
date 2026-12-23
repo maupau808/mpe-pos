@@ -103,6 +103,22 @@ if (process.versions.electron) {
     const paySettings = { options: both, hostedOptions: both, canAdd: true, autoInclude: true,
       add: async options => ({ url: URL1, message: linked(options), pages: ['fee page'] }),
       setIncluded: async (on, options) => ({ message: on ? linked(options) : START, pages: [on ? 'fee page' : 'plain page'] }) };
+    // Saved with no URL, then the verified link appears on the invoice.
+    for (const include of [true, false]) {
+      localStorage.clear();
+      const typed = 'Delivery note. ' + START;
+      localStorage.setItem(MPEEmailWindow.PREFIX + base.key, JSON.stringify({
+        ...base, message: typed, paymentIncluded: include, paymentUrl: '', savedAt: Date.now()
+      }));
+      const pending = MPEEmailWindow.open({ ...base, message: linked(both), pages: ['linked page'], payLink: { ...paySettings, url: URL1 } });
+      await sleep(50);
+      const d = document.querySelector('dialog.mew'), msg = d.querySelector('[name="message"]').value;
+      ok('link recovered after saving a draft preserves the note and choice ' + include,
+        msg.startsWith(typed) && msg.split(URL1).length === (include ? 2 : 1) &&
+        d.querySelector('[data-method="include"]').checked === include);
+      d.querySelector('[data-a="close"]').click();
+      await pending;
+    }
     await run({ pages: ['plain page'], payLink: paySettings }, async ({ q, btn, msg }) => {
       const pick = key => q('[data-method="' + key + '"]');
       q('[data-a="send"]').click();
