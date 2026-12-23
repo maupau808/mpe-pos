@@ -639,7 +639,9 @@ test('F03 embedded: hasUnsavedEdit is null-safe', () => {
 test('F03 edit-session page: Print, Ctrl/Cmd+P, Save, Auto print, PDF, email, charge, clear and the print/save/clear commands do nothing but flash', async () => {
  const fn = name => { const at = html.search(new RegExp(`\\n(async )?function ${name}\\(`)); return html.slice(at, html.indexOf('\n}\n', at) + 3); };
  const calls = [], flashes = [];
- const s = vm.createContext({window: {}, MPE_EDIT_SESSION_PAGE: true, flashScanCommand: m => flashes.push(m), prepareAndSaveForPrint: async () => calls.push('save'),
+ const s = vm.createContext({window: {}, MPE_EDIT_SESSION_PAGE: true, _embeddedEdit: { req: { txn: {} } },
+  _lastScanCommand: '', _lastScanCommandAt: 0, SCAN_COMMAND_REPEAT_MS: 500,
+  flashScanCommand: m => flashes.push(m), prepareAndSaveForPrint: async () => calls.push('save'),
   commitActiveBridgeDraft: () => calls.push('clear'), _nextTransactionBusy: false, SCAN_COMMANDS: new Map([['P', 'PRINT'], ['S', 'SAVE'], ['N', 'SAVENEW'], ['D', 'DELETE'], ['Q', 'QTY+1']]),
   autoPrint: () => calls.push('auto'), saveOnly: () => calls.push('saveOnly'), saveAndClearTransaction: () => calls.push('next'), sheetHasContent: () => true, latestScannedItemRow: () => -1});
  const at = html.indexOf('function editSessionRefuses()'); vm.runInContext(html.slice(at, html.indexOf('\n}\n', at) + 3), s);
@@ -653,6 +655,11 @@ test('F03 edit-session page: Print, Ctrl/Cmd+P, Save, Auto print, PDF, email, ch
  s.runScanCommand('Q'); assert.equal(flashes.at(-1), 'Scan a part first — no scanned line to change', 'quantity commands still work');
  assert.match(html, /\(e\.metaKey \|\| e\.ctrlKey\) && e\.key === 'p'\) \{ e\.preventDefault\(\); manualPrint\(\); \}/, 'Ctrl/Cmd+P goes through manualPrint');
  assert.match(html, /if \(MPE_EDIT_SESSION_PAGE\) document\.addEventListener\('click', e => \{ if \(e\.target\.closest && e\.target\.closest\('#docTypeSel \.doc-type-btn'\)\) \{ e\.preventDefault\(\); e\.stopImmediatePropagation\(\); editSessionRefuses\(\); \} \}, true\);/);
+ s._embeddedEdit.req.txn.paperEdit = {};
+ s.paperEditAction = action => calls.push('edit ' + action);
+ for (const p of ['P', 'P', 'S', 'N', 'D']) s.runScanCommand(p);
+ assert.deepEqual(calls, ['edit PRINT', 'edit SAVE', 'edit SAVENEW', 'edit DELETE'], 'paper only, double reads suppressed, no ordinary transaction');
+ s._embeddedEdit = null;
  s.MPE_EDIT_SESSION_PAGE = false; assert.equal(s.editSessionRefuses(), false, 'an ordinary register is untouched');
 });
 test('F03 wiring: updateSummary feeds the state hook, the page never reloads for an update, website frame and tab rules hold', () => {
@@ -802,7 +809,8 @@ test('T10 edit-session greens: scoped to the embedded edit; loaded lines unmarke
  assert.ok(css('body.embedded-edit #counterView .cv-article.cv-added{background:#eef6f0}'));
  assert.ok(css('body.embedded-edit #counterView #cvEntry{border-color:#9cc3a8}'));
  assert.ok(css('body.embedded-edit tr.drop-before>td{box-shadow:inset 0 3px 0 #24683a}') && css('body.embedded-edit tr.drop-after>td{box-shadow:inset 0 -3px 0 #24683a}'));
- assert.equal(html.split('cv-added{').length, html.split('body.embedded-edit #counterView .cv-article.cv-added{').length, 'no unscoped cv-added rule');
+ assert.ok(css('body.paper-edit #counterView .cv-article.cv-added{background:#eef6f0}'));
+ assert.equal(html.split('cv-added{').length, html.split(/body\.(?:embedded-edit|paper-edit) #counterView \.cv-article\.cv-added\{/).length, 'no unscoped cv-added rule');
 });
 // Received by (Trevor, 2026-11-13): saved in the summary row's column Y; a Received-by-only change is saved; a sale opened without
 // column Y (receivedBy undefined, nothing typed) keeps what the sheet has; formula-like names are stored as text.

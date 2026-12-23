@@ -37,7 +37,7 @@
   }
 
   // tabs: the tab row; header: the bar the frame sits under; host: the positioned register root.
-  function install({ document, window, tabs, header, host, src = 'ledger.html', onShow, onOpenSale, scanKeydown, onScan, now = Date.now }) {
+  function install({ document, window, tabs, header, host, src = 'ledger.html', onShow, onOpenSale, scanKeydown, onScan, onPaperReturn, now = Date.now }) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'cv-tab cv-ledger-tab';
@@ -79,6 +79,15 @@
     window.addEventListener('resize', () => { if (shown) place(); });
     window.addEventListener('message', (event) => {
       if (!frame || event.source !== frame.contentWindow || event.origin !== window.location.origin) return;
+      if (event.data?.type === 'paper-edit-started' || event.data?.type === 'paper-edit-finished') {
+        const finished = event.data.type === 'paper-edit-finished';
+        button.querySelector('span').textContent = button.title = finished ? 'History' : 'Edit';
+        if (finished && event.data.ok && !document.querySelector('iframe[data-mpe-embed]')) {
+          hide();
+          onPaperReturn?.(event.data);
+        }
+        return;
+      }
       const sale = saleMessage(event.data);
       if (sale) onOpenSale(sale);
     });

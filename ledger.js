@@ -788,7 +788,8 @@
   // Without one.saveCustomer (app 0.3.66) Save sends the items only and f.followUp carries the customer for the silent session.
   function editFlow(h, r, opts = {}) {
     const f = { txnId: r.txnId, record: r, state: null, seq: -Infinity, rectSeq: 0, done: false, deferred: false, everReady: false, cust: custEditStart(r), followUp: null };
-    const one = h.editEmbed(r, { cardFee: !!opts.cardFee, storeCredit: opts.storeCredit || 0 }, { onState: m => f.accept(m), onClose: () => f.cancel() });
+    const one = h.editEmbed(r, { cardFee: !!opts.cardFee, storeCredit: opts.storeCredit || 0,
+      ...(opts.paperEdit ? { paperEdit: opts.paperEdit } : {}) }, { onState: m => f.accept(m), onClose: () => f.cancel() });
     f.sessionId = one.sessionId;
     f.cust.refOk = !!one.customerRef; // the app takes customer.customerRef (session flag); older apps never get one
     f.accept = m => {
@@ -1998,11 +1999,15 @@
       return load();
     }
     // ---- The one Edit (D14): the register's sale lines sit in #editSlot (inside the green frame) under the Now editing title; the panel turns into the editor.
-    function startEmbed(r, ready) {
+    function startEmbed(r, ready, paperEdit) {
       const h = host();
       if (st.edit || st.busy || !h || !h.editEmbed) return;
       st.before = null;
-      st.edit = editFlow(h, r, { cardFee: cardFeeOf(r) > 0, storeCredit: r.creditUsed || 0, confirm: text => root.confirm(text), changed: f => { drawEdit(); if (f.everReady) ready?.(); }, ended: res => { ready?.(); return endEmbed(r, res); } });
+      st.edit = editFlow(h, r, { cardFee: cardFeeOf(r) > 0, storeCredit: r.creditUsed || 0, paperEdit,
+        confirm: text => root.confirm(text), changed: f => { drawEdit(); if (f.everReady) ready?.(); },
+        ended: res => { ready?.(); return endEmbed(r, res); } });
+      st.edit.fromPaper = !!paperEdit;
+      if (paperEdit && root.parent !== root) root.parent.postMessage({ type: 'paper-edit-started' }, root.location.origin);
       draw();
     }
     // The one result: back to the same row (section, sub-tab, search and scroll as they were), a toast, then one fresh load.
@@ -2010,6 +2015,12 @@
       const f = st.edit;
       st.edit = null;
       ui.sel = r.txnId;
+      if (f?.fromPaper) {
+        doc.body.classList.remove('paper-opening');
+        if (root.parent !== root) {
+          root.parent.postMessage({ type: 'paper-edit-finished', ok: !!res?.ok, pending: !!res?.pending, printFailed: res?.code === 'print_failed' }, root.location.origin);
+        }
+      }
       if (followUpRuns(f, res)) return saveCustomerAfter(r, res, f).then(() => refileDrive(r, res));
       toast(f && f.followUp && res && res.ok && res.pending ? `${editOutcomeText(r, res)} The customer details were not saved yet. Open Edit again once it is shared.` : editOutcomeText(r, res));
       return load().then(() => refileDrive(r, res));
@@ -2029,7 +2040,9 @@
     function sendRect() {
       const f = st.edit;
       if (!f || f.done) return;
-      const el = $('editSlot'), b = el.hidden ? null : el.getBoundingClientRect();
+      // A scanned document uses the whole register. Manual History edits keep the middle column.
+      const el = $('editSlot'), b = el.hidden ? null : f.fromPaper
+        ? { left: 0, top: 0, width: root.innerWidth, height: root.innerHeight } : el.getBoundingClientRect();
       f.rect(b && b.width > 0 && b.height > 0 ? { x: b.left, y: b.top, width: b.width, height: b.height } : null);
     }
     // An automatic reload (tab shown again, the host arriving, refresh) waits while an edit is open; the edit's end runs one load().
@@ -2343,6 +2356,8 @@
       if (st.openingPaper || st.busy || doc.querySelector('dialog[open]')) return toast('Finish the current action first.');
       if (!renderer?.validDocumentScan(code)) return toast('Scan the whole document barcode again.');
       st.openingPaper = true;
+      const fullRegister = !root.mpeDesktop || root.mpeDesktop.editCapabilities?.paperEdit === 1;
+      if (fullRegister) doc.body.classList.add('paper-opening');
       try {
         // Share the first load. A deliberate scan on a warm tab refreshes the
         // record, including unsent rows and edits made at the other counter.
@@ -2358,9 +2373,21 @@
         if (!actionsFor(r, false).some(a => a.act === 'edit')) return toast('This document is read-only.');
         if (!host()?.editEmbed || ui.sel !== r.txnId) return toast('Open Edit in History after the register updates.');
         // A rapid item scan must never land in the parked sale while the edit is starting.
-        await new Promise(resolve => startEmbed(r, resolve));
+        // Reuse History's payment rows and due date. Only the editable lines
+        // and customer will be rebuilt from the counter when it prints.
+        let paperEdit;
+        if (fullRegister) {
+          const { payments, paid, deposit, dueDate, signature, completionAt, documentTime } = requestOf(r);
+          const warning = r.kind === 'invoice' && rawLink(r) ? 'If the total changes, create a new payment link after saving.'
+            : r.kind === 'quote' && r.convertedTo ? 'Editing this quote will not change sale ' + r.convertedTo + '.' : '';
+          paperEdit = { payments, paid, deposit, dueDate, signature, completionAt, documentTime, warning };
+        }
+        await new Promise(resolve => startEmbed(r, resolve, paperEdit));
       } catch (_) { toast('Could not open this document. Find it in History.'); }
-      finally { st.openingPaper = false; }
+      finally {
+        st.openingPaper = false;
+        if (!st.edit?.fromPaper) doc.body.classList.remove('paper-opening');
+      }
     }
     function go(number) {
       const r = st.records.find(x => (x.number || x.txnId) === number);

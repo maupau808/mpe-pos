@@ -991,6 +991,21 @@ body.embedded-edit #counterView .cv-lbl{display:none!important}
 body.embedded-edit #counterView #cvPo{display:flex;gap:8px}body.embedded-edit #counterView #cvPo .cust-input{width:170px}
 body.embedded-edit #counterView .cv-kf{display:flex;align-items:center;gap:6px 10px;order:1}
 body.embedded-edit #counterView .cv-kf>*{order:0!important}
+/* A paper scan uses the full counter. Keep the usual command deck and the preview. */
+body.paper-edit #counterView{border:3px solid #287345;box-sizing:border-box}
+body.paper-edit #counterView .cv-top>:not(#cvEditTitle,#cvEditType,#cvPreviewBtn,.cv-spacer),
+body.paper-edit #counterView :is(.cv-tabbar,#cvFinalize,#cvCharge,#cvLedger,#saleDateWrap,.cv-reorder,.cv-reorder-label){display:none!important}
+body.paper-edit #counterView #cvEditTitle{display:block;font-size:19px;font-weight:700;color:#23663b;white-space:nowrap}
+body.paper-edit.dark #counterView #cvEditTitle{color:#90d5a6}
+body.paper-edit #counterView #cvEditType{display:block;font-size:15px;font-weight:600;margin-left:14px}
+body.paper-edit #counterView .cv-command.print{display:flex}
+body.paper-edit #counterView:not(.cv-deck-short) .cv-command{font-size:clamp(18px,2vw,29px);gap:12px}
+body.paper-edit #counterView .cv-command.print span{text-align:left}
+body.paper-edit #counterView .cv-command.next span{white-space:normal}
+body.paper-edit #counterView .cv-article.cv-added{background:#eef6f0}
+body.paper-edit #counterView .cv-article.cv-mismatch{box-shadow:inset 3px 0 0 #b26a00;background:#fff8ec}
+body.paper-edit #counterView[aria-busy=true] .cv-command{opacity:.68}
+body.paper-edit #counterView #cvPaperProblem{padding:7px 12px;margin:0;background:#fff5dd;color:#713f08;font-size:14px;font-weight:600}
 }
 .cv-results{padding:4px;border-color:#c7d0c9;border-radius:8px;box-shadow:0 8px 22px rgba(20,40,25,.16);font-size:13.5px}
 .cv-results{display:grid;grid-template-columns:minmax(110px,max-content) minmax(0,1fr) auto;column-gap:10px;align-content:start}.cv-results[hidden]{display:none}
@@ -1383,18 +1398,18 @@ function mpeLoadLib(kind) {
   <script src="option-swipe.js?v=2026.12.18.5"></script>
   <script src="ledger-contact.js"></script>
   <script src="ledger-numbering.js"></script>
-  <script src="ledger-tab.js?v=2026.12.22.5"></script>
+  <script src="ledger-tab.js?v=2026.12.22.6"></script>
   <script src="email-draft.js"></script>
-  <script src="email-window.js?v=2026.12.22.5"></script>
-  <script src="ledger-data.js?v=2026.12.22.5"></script>
-  <script src="ledger-host.js?v=2026.12.22.5"></script>
-  <script src="document-renderer.js?v=2026.12.22.5"></script>
+  <script src="email-window.js?v=2026.12.22.6"></script>
+  <script src="ledger-data.js?v=2026.12.22.6"></script>
+  <script src="ledger-host.js?v=2026.12.22.6"></script>
+  <script src="document-renderer.js?v=2026.12.22.6"></script>
   <script src="shop-settings.js"></script>
   <script src="print-relay.js"></script>
-  <script src="battery-sets.js?v=2026.12.22.5"></script>
-  <script src="set-picker.js?v=2026.12.22.5"></script>
-  <script src="set-recovery.js?v=2026.12.22.5"></script>
-  <script src="battery-cart.js?v=2026.12.22.5"></script>
+  <script src="battery-sets.js?v=2026.12.22.6"></script>
+  <script src="set-picker.js?v=2026.12.22.6"></script>
+  <script src="set-recovery.js?v=2026.12.22.6"></script>
+  <script src="battery-cart.js?v=2026.12.22.6"></script>
 <script>
 // ─── CUSTOMER LIST (generated from QBO export by Playground/Archive/scripts_archive/build_customers.py) ─
 // Do not hand-edit between the markers; re-run the script to refresh.
@@ -1404,7 +1419,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.22.5';
+const POS_RELEASE = '2026.12.22.6';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -4313,6 +4328,7 @@ function editScanKept(row) {
 // A saved document belongs to History. It is never a product, a serial or a command.
 let browserHistory = null;
 function acceptDecodedScan(rawValue, format, options = {}) {
+  if (_embeddedEdit?.req?.txn?.paperEdit && (_embeddedEdit.saving || _embeddedEdit.done)) return;
   const paper = String(rawValue || '').trim().toUpperCase();
   if (window.MPEDocumentRenderer?.isDocumentScan?.(paper)) {
     if (_embeddedEdit || MPE_EDIT_SESSION_PAGE) { flashScanCommand('Finish or cancel the edit first', 'warn'); return; }
@@ -5370,7 +5386,9 @@ function runScanCommand(raw) {
   const payload = String(raw || '').trim().toUpperCase();
   const body = SCAN_COMMANDS.get(payload);
   if (!body) return;
-  if (/^(PRINT|SAVE|SAVENEW|DELETE)$/.test(body) && editSessionRefuses()) return;
+  const finish = /^(PRINT|SAVE|SAVENEW|DELETE)$/.test(body);
+  const paperAction = finish && _embeddedEdit?.req?.txn?.paperEdit;
+  if (finish && !paperAction && editSessionRefuses()) return;
   const now = Date.now();
   // Print, Undo, Save and New, and Delete ignore an electrical double-read.
   // ADD commands deliberately stack on repeat.
@@ -5378,6 +5396,7 @@ function runScanCommand(raw) {
   if (guarded && body === _lastScanCommand && now - _lastScanCommandAt < SCAN_COMMAND_REPEAT_MS) return;
   _lastScanCommand = body;
   _lastScanCommandAt = now;
+  if (paperAction) return paperEditAction(body);
 
   const qty = body.match(/^QTY([=+-])(\d{1,3})$/);
   if (qty) {
@@ -9533,7 +9552,8 @@ function ledgerDocumentRequest(preview) {   // preview: the register's no-save P
   const creditCents = _docType === 'receipt' ? regCreditApplied() : 0;   // store credit pays part: no card fee on it
   const t = checkoutTotals(subtotal, order.toggles.cardFee, creditCents / 100, split.discount);
   const depositCents = regDepositCents();   // invoice / quote only (0 otherwise)
-  const completion = new Date(_currentTxnDate || _pendingTxnDate || saleStartDate());
+  const paper = typeof _embeddedEdit !== 'undefined' && _embeddedEdit?.req?.txn?.paperEdit;
+  const completion = new Date(paper?.completionAt || _currentTxnDate || _pendingTxnDate || saleStartDate());
   let dueDate = null;
   if (_docType === 'invoice') {
     dueDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Pacific/Honolulu', year: 'numeric', month: '2-digit', day: '2-digit' })
@@ -9549,7 +9569,12 @@ function ledgerDocumentRequest(preview) {   // preview: the register's no-save P
     ...((_reprintSource?.txnId || _currentTxnId) ? { txnId: _reprintSource?.txnId || _currentTxnId } : {}),
     number,
     completionAt: completion.toISOString(),
-    dueDate,
+    dueDate: paper?.dueDate || dueDate,
+    ...(paper?.documentTime ? { documentTime: paper.documentTime } : {}),
+    ...(paper?.payments?.length ? { payments: paper.payments } : {}),
+    ...(paper?.paid ? { paid: paper.paid } : {}),
+    ...(paper?.deposit ? { deposit: paper.deposit } : {}),
+    ...(paper?.signature ? { signature: true } : {}),
     customer: {
       name: c.name, company: c.company, phone: formatPhone(String(c.phone || '')), email: c.email,   // previews and prints show (808) ###-#### (report 93249e7b); the saved customer keeps what was typed
       ...(billing.lines.length || billing.city
@@ -12302,6 +12327,7 @@ function postEditState() {
   const e = _embeddedEdit;
   if (!e || e.done) return;
   const state = editStateNow();
+  if (e.req.txn.paperEdit) renderPaperState(e, state);
   if (window.mpeDesktop && typeof window.mpeDesktop.editSessionState === 'function') window.mpeDesktop.editSessionState(state);
   else if (window.parent !== window) window.parent.postMessage({ type: 'edit-state', state }, location.origin);
 }
@@ -12338,17 +12364,18 @@ async function startEmbeddedEdit(raw) {
     _embeddedLoading = null;
   }
   _embeddedEdit = { req, base, seq: 0, saving: false, done: false, timer: null, error: '', originalTotalCents: orderTotalCents(captureOrder()) };
-  if (typeof document.body?.classList?.add === 'function') document.body.classList.add('embedded-edit');
+  if (typeof document.body?.classList?.add === 'function') document.body.classList.add(req.txn.paperEdit ? 'paper-edit' : 'embedded-edit');
   if (typeof rowOrder === 'function') _editLoadedRows = new Set(rowOrder().filter(i => !rowIsEmpty(i)));   // the lines the sale had when the edit opened (History marks the ones added after)
   if (typeof window.mountCounterViewForEdit === 'function') window.mountCounterViewForEdit(); // Classic view set in Admin: the edit still shows the lines layout
   markEditMismatch();
   // The top bar (and the Presold box in it) is hidden here: show the same Presold box in the strip, next to PO #.
   const presell = document.getElementById('presellWrap'), po = document.getElementById('cvPo');
-  if (presell && po && typeof po.after === 'function') po.after(presell);
+  if (!req.txn.paperEdit && presell && po && typeof po.after === 'function') po.after(presell);
   if (typeof document.addEventListener === 'function') { document.addEventListener('input', scheduleEditState, true); document.addEventListener('change', scheduleEditState, true); }
   const title = document.getElementById('cvEditTitle'), type = document.getElementById('cvEditType');
   if (title) title.textContent = 'Editing ' + (_reprintSource.docNumber || '');
   if (type) type.textContent = '· ' + (DOC_TITLES[_docType] || '');   // the type as plain text (History has Change type)
+  if (req.txn.paperEdit) showPaperEdit();
   updateScreenDocTitle();
   postEditState();
   return null;
@@ -12363,7 +12390,82 @@ function runEditKey(data) {
     preventDefault: noop, stopPropagation: noop });
   return true;
 }
-async function runEditCommand(command) {   // History's Save / Cancel for the open embedded edit
+// A paper scan edits a saved transaction in a separate instance of the
+// counter. The original sale stays mounted, including any work in progress.
+function paperReturnNotice(result) {
+  const warnings = [];
+  if (result?.rescan) warnings.push('Scan that item again.');
+  if (result?.pending) warnings.push('Saved on this register. Waiting to sync.');
+  if (result?.printFailed) warnings.push((result.pending ? '' : 'Saved. ') + 'Check the printer before reprinting.');
+  if (warnings.length) flashScanCommand(warnings.join(' '), 'warn');
+}
+
+function showPaperEdit() {
+  const root = document.getElementById('counterView');
+  document.getElementById('cvEditTitle').textContent = 'Editing ' + DOC_TITLES[_docType] + ' #' + activeDocNumber();
+  const labels = { DELETE: 'Cancel Edit', PRINT: 'Save & Print', SAVENEW: 'Save Changes' };
+  for (const button of root.querySelectorAll('[data-cv-command]')) {
+    const label = labels[button.dataset.cvCommand];
+    if (!label) continue;
+    button.querySelector('span').textContent = label;
+    button.querySelector('.cv-mirror')?.remove();
+    button.querySelector('svg')?.setAttribute('aria-label', label + ' QR');
+  }
+  const problem = document.createElement('div');
+  problem.id = 'cvPaperProblem'; problem.setAttribute('role', 'alert'); problem.hidden = true;
+  root.querySelector('.cv-deck').before(problem);
+}
+
+function renderPaperState(e, state) {
+  const root = document.getElementById('counterView'), info = e.req.txn.paperEdit;
+  const problem = document.getElementById('cvPaperProblem');
+  root.inert = e.saving;
+  root.setAttribute('aria-busy', String(e.saving));
+  const warning = e.blocked || state.problem || info.warning || '';
+  problem.hidden = !warning;
+  problem.textContent = warning;
+  const paid = (info.payments || []).reduce((n, p) => n + Math.round(Number(p.amount) * 100), 0)
+    || Math.round(Number(info.paid || info.deposit || 0) * 100);
+  const due = state.totalCents - paid;
+  const difference = state.totalCents - state.originalTotalCents;
+  const line = paid > 0 ? (due === 0 ? 'Paid in full' : (due < 0 ? 'Overpaid ' : 'Balance due ') + fmtPrint(Math.abs(due) / 100))
+    : difference ? 'Original total ' + fmtPrint(state.originalTotalCents / 100) : '';
+  document.getElementById('cvEditType').textContent = e.saving ? 'Saving…' : line;
+}
+
+// The same printed QR commands and buttons have edit-specific meanings here.
+// A save never uses the regular New sale or Quick Print path a second time.
+function paperEditAction(action) {
+  const e = _embeddedEdit;
+  if (!e || e.saving || e.done) return;
+  window.commitPaperField?.();
+  const msg = { v: 1, sessionId: e.req.sessionId };
+  if (action === 'DELETE') {
+    if (!hasUnsavedEdit() || window.confirm('Discard changes to this document?')) return runEditCommand({ ...msg, cmd: 'cancel' });
+    return;
+  }
+  if (e.blocked) return;
+  return runEditCommand({ ...msg, cmd: 'save' }, action === 'PRINT');
+}
+
+async function printSavedPaper(e) {
+  const request = ledgerDocumentRequest();
+  if (!request || request.txnId !== e.req.txn.txnId) throw new Error('Document unavailable');
+  const desktop = window.mpeDesktop;
+  const result = await desktop?.printDocument?.(request);
+  if (result && !result.fallback) {
+    if (!result.ok || result.printed === false || result.warning) throw new Error('Check printed copies');
+  } else if (desktop?.printReceipt && !request.payments && !request.paid && !request.deposit) {
+    // The classic printer reads the prepared page. The edit was already saved.
+    try {
+      preparePrint(); markSavedPrint(); _printPrepared = true;
+      if (!(await desktop.printReceipt({}))?.ok) throw new Error('Print failed');
+    } finally { cleanupPrint(); _printPrepared = false; }
+  } else if (!await printDocumentInBrowser(request)) throw new Error('Print unavailable');
+  await queueLedgerMark('print', request.txnId, request.number, 'reprint');
+}
+
+async function runEditCommand(command, printAfterSave = false) {   // History's Save / Cancel for the open embedded edit
   const e = _embeddedEdit;
   if (!command || typeof command !== 'object' || command.v !== 1 || typeof command.sessionId !== 'string') return null;
   if (!e && command.cmd === 'cancel' && /^[A-Za-z0-9_-]{8,64}$/.test(command.sessionId)) {   // Cancel while loading, or before the request came
@@ -12401,9 +12503,20 @@ async function runEditCommand(command) {   // History's Save / Cancel for the op
   // A customer picked in History's suggestions: "Also update this customer's info" updates that customer (editSessionSave reads the ref).
   const panel = document.getElementById('custPanel'), beforeRef = panel ? panel.dataset.customerRef : undefined;
   if (panel && pickedRef) panel.dataset.customerRef = pickedRef;
+  const baseline = _historyContentBaseline;
   const result = await editSessionSave(e.req, e.base, command.updateInfo === true);
+  if (result?.ok && printAfterSave && e.req.txn.paperEdit) {
+    try { await printSavedPaper(e); }
+    catch (_) { result.code = 'print_failed'; }
+  }
   e.saving = false;
   if (result && result.ok) return finishEmbeddedEdit(result);
+  // A refused write may have briefly updated the local comparison baseline.
+  // A second click must not treat that as a saved or printable edit.
+  if (e.req.txn.paperEdit) {
+    _historyContentBaseline = baseline;
+    if (result?.code === 'stale' || result?.code === 'refused') e.blocked = result.message;
+  }
   boxes.forEach(([, el], i) => { el.value = before[i]; });
   if (panel && pickedRef) panel.dataset.customerRef = beforeRef || '';
   e.error = String(result && result.message || 'That did not save. Nothing was changed. Try again.').slice(0, 200);
@@ -13516,6 +13629,8 @@ function updateField(el,commit=false){if(!editable())return;const i=+el.dataset.
 const oldSnapshotOrigin=snapshotHardwareScanOrigin,oldRestoreOrigin=restoreHardwareScanOrigin;
 snapshotHardwareScanOrigin=function(target){const origin=oldSnapshotOrigin(target);if(origin&&target?.matches('[data-cv-field],[data-cv-sn]')){const r=rowInfo(+target.dataset.cvRow);origin.counterDraft={i:r.i,price:{...r.price.dataset},bulk:r.price._bulkPart,cost:{...q(`#cost-${r.i}`).dataset},costValue:q(`#cost-${r.i}`).value,qty:r.qty,serials:r.sn.map(el=>el.value)};}return origin;};
 restoreHardwareScanOrigin=function(origin){oldRestoreOrigin(origin);const saved=origin?.counterDraft;if(saved&&origin.element?.isConnected){const price=q(`#price-${saved.i}`),cost=q(`#cost-${saved.i}`);if(price&&cost){for(const key of Object.keys(price.dataset))delete price.dataset[key];Object.assign(price.dataset,saved.price);price._bulkPart=saved.bulk;for(const key of Object.keys(cost.dataset))delete cost.dataset[key];Object.assign(cost.dataset,saved.cost);if(cost.tagName==='INPUT')cost.value=saved.costValue;const input=price.querySelector('.price-edit');if(input)input.value=fmt(num(saved.price.price));q(`#qty-${saved.i}`).value=saved.qty;if(saved.serials.length){renderSNFields(saved.i,saved.serials.length);tbody.querySelectorAll(`tr[data-sn-for="${saved.i}"] .sn-input`).forEach((el,n)=>el.value=saved.serials[n]||'');}else removeSNRow(saved.i);updateSubtotal(saved.i);updateMarginForLine(saved.i);updateSummary();}}if(origin?.element?.closest('#counterView'))hideSearch();};
+window.addEventListener('mpe-paper-notice', event => paperReturnNotice(event.detail));
+window.commitPaperField = commitFocused;
 function commitFocused(){const active=document.activeElement;if(active?.matches('[data-cv-field]'))updateField(active,true);if(active===q('#cvOrderValue'))applyOrderDiscount();}
 root.addEventListener('input',e=>{if(!editable())return;const el=e.target;if(scanHint&&hint.parentNode?.contains(el))hideScanHint();if(el.matches('[data-cv-pn]')){showSearch(el,+el.dataset.cvPn);return;}if(el.matches('[data-cv-field="desc"]')){if(focusSnapshot?.input===el&&!rowInfo(+el.dataset.cvRow).note){if(!el.value)focusSnapshot.searching=true;if(focusSnapshot.searching)showSearch(el,+el.dataset.cvRow);}return;}if(el.matches('[data-cv-field]'))updateField(el);if(el.matches('[data-cv-sn]')){const i=+el.dataset.cvRow,n=+el.dataset.cvSn;let list=tbody.querySelectorAll(`tr[data-sn-for="${i}"] .sn-input`);if(!list.length){renderSNFields(i,num(q(`#qty-${i}`)?.value)||1);list=tbody.querySelectorAll(`tr[data-sn-for="${i}"] .sn-input`);}if(list[n])list[n].value=el.value;if(window.MPEBatteryCart?.tracking)updateSummary();}});
 root.addEventListener('focusout',e=>{if(e.target.matches('[data-cv-pn]')){if(searchTarget?.input===e.target)hideSearch();schedule();}if(e.target.matches('[data-cv-field]')){updateField(e.target,true);schedule();}});   /* a sync that ran while the box had focus skipped it: redraw it once it lets go */
@@ -13574,7 +13689,7 @@ function addTab(){if(editFrameOpen())return;const id=nextTab++,b=document.create
 // page hides its copy there; the website draws it here and History's frame sits under it.
 // History (Ledger) tab: last of the fixed tabs, never closed. The app shows it in its native tab strip instead.
 let ledgerTab=null;
-if(window.mpeDesktop){q('.cv-tabbar').hidden=true;window.mpeDesktop.onLedgerSale?.(openLedgerSale);window.mpeDesktop.onEditSession?.(runEditSessionAndReport);}else{if(MPE_EDIT_SESSION_PAGE){window.addEventListener('message',e=>{if(e.source!==window.parent||e.origin!==location.origin||!e.data)return;if(e.data.type==='edit-session')void runEditSessionAndReport(e.data.request);else if(e.data.type==='edit-command')void runEditCommand(e.data.command);else if(e.data.type==='edit-key')runEditKey(e.data);else if(e.data.type==='edit-scan')runEditScan(e.data);});window.parent.postMessage({type:'edit-ready'},location.origin);}nextTab=1;addTab();q('#cvNew').onclick=addTab;browserHistory=ledgerTab=MPE_EDIT_SESSION_PAGE?null:window.MPELedgerTab?.install({document,window,tabs:q('.cv-tabbar'),header:q('.cv-tabbar'),host:root,onShow:()=>qa('#cvTabs .cv-tab[data-cv-tab]').forEach(b=>b.classList.remove('active')),onOpenSale:sale=>{addTab();openLedgerSale(sale);},scanKeydown:onHardwareScanKeydown,onScan:()=>activateTab(activeTab)})||null;if(!MPE_EDIT_SESSION_PAGE){const fx=q('#cvFixedTabs'),pt=document.createElement('button');pt.type='button';pt.id='cvPartsTab';pt.className='cv-tab cv-ledger-tab';pt.title='Parts Lookup — open the parts books';pt.hidden=true;pt.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/><circle cx="12" cy="12" r="3"/></svg><span>Parts Lookup</span>';pt.onclick=()=>openPartsBooks();fx.prepend(pt);}}
+if(window.mpeDesktop){q('.cv-tabbar').hidden=true;window.mpeDesktop.onLedgerSale?.(openLedgerSale);window.mpeDesktop.onEditSession?.(runEditSessionAndReport);}else{if(MPE_EDIT_SESSION_PAGE){window.addEventListener('message',e=>{if(e.source!==window.parent||e.origin!==location.origin||!e.data)return;if(e.data.type==='edit-session')void runEditSessionAndReport(e.data.request);else if(e.data.type==='edit-command')void runEditCommand(e.data.command);else if(e.data.type==='edit-key')runEditKey(e.data);else if(e.data.type==='edit-scan')runEditScan(e.data);});window.parent.postMessage({type:'edit-ready'},location.origin);}nextTab=1;addTab();q('#cvNew').onclick=addTab;browserHistory=ledgerTab=MPE_EDIT_SESSION_PAGE?null:window.MPELedgerTab?.install({document,window,tabs:q('.cv-tabbar'),header:q('.cv-tabbar'),host:root,onShow:()=>qa('#cvTabs .cv-tab[data-cv-tab]').forEach(b=>b.classList.remove('active')),onOpenSale:sale=>{addTab();openLedgerSale(sale);},scanKeydown:onHardwareScanKeydown,onScan:()=>activateTab(activeTab),onPaperReturn:result=>{qa('#cvTabs .cv-tab').forEach(b=>b.classList.toggle('active',+b.dataset.cvTab===activeTab));window.focus();paperReturnNotice(result);}})||null;if(!MPE_EDIT_SESSION_PAGE){const fx=q('#cvFixedTabs'),pt=document.createElement('button');pt.type='button';pt.id='cvPartsTab';pt.className='cv-tab cv-ledger-tab';pt.title='Parts Lookup — open the parts books';pt.hidden=true;pt.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/><circle cx="12" cy="12" r="3"/></svg><span>Parts Lookup</span>';pt.onclick=()=>openPartsBooks();fx.prepend(pt);}}
 if(window.mpeDesktop){if(MPE_EDIT_SESSION_PAGE&&typeof window.mpeDesktop.onEditCommand==='function')window.mpeDesktop.onEditCommand(c=>void runEditCommand(c));}else if(!MPE_EDIT_SESSION_PAGE)root.addEventListener('load',e=>{if(e.target.classList?.contains('cv-ledger-frame'))qa('iframe[data-mpe-embed]').forEach(f=>f.remove());},true);   // A4: a (re)loaded History frame drops any orphaned edit frame
 const oldIdle=posRegisterIsIdleAndEmpty;posRegisterIsIdleAndEmpty=function(){if(document.querySelector('iframe[data-mpe-embed]')||q('#cvEntry').value.trim())return false;for(const [id,state] of browserTabs){if(id!==activeTab&&(state.entry.trim()||state.customer.some(Boolean)||state.rows.some(row=>row.nodeType===1&&row.querySelector('.part-input')?.value.trim())))return false;}return oldIdle();};
 q('#cvClassic').checked=localStorage.getItem(VIEW_KEY)==='1';if(!q('#cvClassic').checked)mount();

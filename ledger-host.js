@@ -574,7 +574,9 @@
         const base = { v: 1, ok: false, txnId: s(record.txnId), sessionId };
         const closed = { ...base, code: 'closed', message: 'The edit closed before it finished. Check History before trying again.' };
         if (!fingerprint) return { sessionId, rect() {}, command() {}, result: Promise.resolve({ ...base, code: 'open_sale_screen', message: 'This one has to be changed on the sale screen. Nothing was changed.' }) };
-        const request = { v: 1, kind: 'edit', mode: 'embedded', sessionId, txn: { ...toHistory({ ...record, storeCredit: extra && extra.storeCredit }), cardFee: !!(extra && extra.cardFee) }, loaded: { fingerprint } };
+        const request = { v: 1, kind: 'edit', mode: 'embedded', sessionId,
+          txn: { ...toHistory({ ...record, storeCredit: extra && extra.storeCredit }), cardFee: !!(extra && extra.cardFee),
+            ...(extra?.paperEdit ? { paperEdit: extra.paperEdit } : {}) }, loaded: { fingerprint } };
         const one = env.embedEdit(request, handlers || {});
         return { sessionId, rect: one.rect, command: one.command, saveCustomer: !!one.saveCustomer, customerRef: !!one.customerRef, draftCustomer: !!one.draftCustomer, scan: one.scan,
           result: Promise.resolve(one.result).then(out => (out && typeof out === 'object' ? out : closed), () => closed) };
