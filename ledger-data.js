@@ -761,29 +761,38 @@
     for (const p of livePayments(payments || [])) if (p.txnId.startsWith('qbo:')) (pays.get(p.txnId) || pays.set(p.txnId, []).get(p.txnId)).push(p);
     const key = r => r.kind + '|' + s(r.number).toLowerCase();
     const have = new Set(sheet.filter(r => r.number).map(key));
-    const qBy = kind => new Map(mapped.filter(r => r.kind === kind && r.number).map(r => [s(r.number).toLowerCase(), r]));
-    const qInv = qBy('invoice'), qRcpt = qBy('receipt'), used = new Set();
-    const invoiceIds = new Set(), duplicates = new Set(), duplicateNumbers = new Set();
-    for (const r of mapped) if (r.kind === 'invoice') {
-      if (invoiceIds.has(r.txnId)) duplicates.add(r.txnId);
-      invoiceIds.add(r.txnId);
-      if (qInv.get(r.number.toLowerCase()) !== r) duplicateNumbers.add(r.number.toLowerCase());
+    const qInv = new Map(), qRcpt = new Map(), receiptMatches = new Set();
+    const invoiceIds = new Set(), invoiceNumbers = new Set(), duplicates = new Set(), duplicateNumbers = new Set();
+    for (const r of mapped) {
+      const n = s(r.number).toLowerCase();
+      if (r.kind === 'invoice') {
+        if (invoiceIds.has(r.txnId)) duplicates.add(r.txnId);
+        invoiceIds.add(r.txnId);
+        if (!n || invoiceNumbers.has(n)) duplicateNumbers.add(n);
+        invoiceNumbers.add(n);
+      }
+      // Void copies still count for duplicate checks, but can neither settle a sale nor mask a real payment.
+      if (!n || r.qboStatus === 'void') continue;
+      if (r.kind === 'invoice') qInv.set(n, r);
+      if (r.kind === 'receipt') qRcpt.set(n, r);
     }
     const hidden = addQboBuyers(sheet, mapped);
     const merged = sheet.map(r => {
       if (r.kind !== 'invoice' || !OWING.has(r.state) || !r.number) return r;
-      const n = s(r.number).toLowerCase(), q = qInv.get(n), rc = q ? null : qRcpt.get(n);
-      if (rc) { used.add(rc); return { ...r, state: 'paid', paidInQbo: true, balance: 0, paid: r.total, daysLate: 0 }; }
+      const n = s(r.number).toLowerCase(), q = qInv.get(n) || qRcpt.get(n);
+      if (!q || q.kind === 'receipt') receiptMatches.add(n); // Hide matching void receipts even if no live receipt remains.
       if (!q) return r;
       const left = Math.max(0, cents(q.qboBalance));
-      if (q.qboStatus === 'void' || q.qboStatus === 'paid' || left <= 0)
+      if (q.kind === 'receipt' || q.qboStatus === 'paid' || left <= 0)
         return { ...r, state: 'paid', paidInQbo: true, balance: 0, paid: r.total, daysLate: 0 };
       if (left >= cents(r.balance) || cents(q.total) !== cents(r.total)) return r; // part paid: only the same document (same total)
       return { ...r, paidInQbo: true, balance: left / 100, paid: Math.max(0, (cents(r.total) - left) / 100) };
     });
     const extra = [];
-    for (const r of mapped) if (!used.has(r) && !hidden.has(r) && !(r.number && have.has(key(r)))) {
-      if (r.kind === 'invoice') r.duplicateInvoice = duplicates.has(r.txnId) || duplicateNumbers.has(r.number.toLowerCase());
+    for (const r of mapped) if (!hidden.has(r) && !(r.number && have.has(key(r)))) {
+      const n = s(r.number).toLowerCase();
+      if (r.kind === 'receipt' && receiptMatches.has(n) && (r.qboStatus === 'void' || qRcpt.get(n) === r)) continue;
+      if (r.kind === 'invoice') r.duplicateInvoice = duplicates.has(r.txnId) || duplicateNumbers.has(n);
       extra.push(qboState(r, today, pays.get(r.txnId), requests[r.txnId]));
     }
     return merged.concat(extra);
