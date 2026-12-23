@@ -24,7 +24,6 @@ const build = (docType, screen = {}) => {
     regCreditApplied: () => screen.creditCents || 0, regDepositCents: () => screen.depositCents || 0,
     window: { MPELedgerData: require('./ledger-data.js'), ...(screen.desktop ? { mpeDesktop: screen.desktop } : {}) },
     captureOrder: () => screen.order || null, activeDocNumber: () => screen.number || null,
-    ledgerBillingAddress: () => screen.billing || { lines: [], city: '', region: '', postal_code: '', country: '' },
     _currentTxnDate: screen.date || null, _pendingTxnDate: null, saleStartDate: () => new Date(), Intl, Date, Math, String, Number,
     shopReviewOn: () => !!screen.review, // the shop-wide Review QR switch (a local cache read in the page)
   };
@@ -45,7 +44,7 @@ test('Auto Print offers Desktop the template first and keeps the page layout as 
 
 test('an invoice and a quote print from the sale screen with the new L/Q numbers and the screen totals', () => {
   const order = (cardFee) => ({
-    customer: { name: 'KEONI', company: 'ISLAND LLC', phone: '808', email: '' },
+    customer: { name: 'KEONI', company: 'ISLAND LLC', phone: '808', email: '', addr: 'PO BOX 1', city: 'KAHULUI', state: 'HI', zip: '96732' },
     toggles: { cardFee },
     items: [
       { pn: 'MS 271', desc: 'Saw', make: 'STIHL', qty: 2, ea: 100, sub: 200, sn: ['A1'] },
@@ -53,8 +52,7 @@ test('an invoice and a quote print from the sale screen with the new L/Q numbers
       { pn: 'Note', desc: 'Thanks', qty: 1, ea: 0, sub: 0 },
     ],
   });
-  const screen = (number, cardFee = false) => ({ order: order(cardFee), number, date: '2026-10-31T01:30:00.000Z', po: ' PO-5 ',
-    billing: { lines: ['PO Box 1'], city: 'Kahului', region: 'HI', postal_code: '96732', country: '' } });
+  const screen = (number, cardFee = false) => ({ order: order(cardFee), number, date: '2026-10-31T01:30:00.000Z', po: ' PO-5 ' });
   const invoice = build('invoice', screen('L21001'));
   assert.equal(invoice.number, 'L21001');
   assert.equal(invoice.po, 'PO-5');
@@ -77,7 +75,11 @@ test('an invoice and a quote print from the sale screen with the new L/Q numbers
   assert.equal(build('receipt', screen('R21003')).type, 'receipt');
   assert.equal(build('internal', screen('L21001')), null);
   assert.equal(build('invoice', {}), null, 'no sale on screen: nothing to print');
-  assert.equal(build('invoice', { ...screen('L21001'), billing: undefined }).customer.address, '');
+  assert.deepEqual(JSON.parse(JSON.stringify(invoice.customer.billing_address)),
+    { lines: ['PO BOX 1'], city: 'KAHULUI', region: 'HI', postal_code: '96732', country: '' });
+  const blank = screen('L21001');
+  blank.order.customer = {};
+  assert.equal(build('invoice', blank).customer.address, '');
 });
 
 test('a printed invoice or quote stays what it is while it is on screen; Internal still falls back to Receipt after a print', () => {
@@ -115,9 +117,9 @@ test('Review QR: the invoice request carries review only when the shop switch is
 
 // Register receipts print with the shared template (History's layout), not the old POS page.
 const receiptScreen = (extra = {}) => ({ number: 'R21050', date: '2026-11-06T20:00:00.000Z',
-  order: { customer: { name: 'KEONI', company: '', phone: '8085550142', email: '' }, toggles: { cardFee: false },
+  order: { customer: { name: 'KEONI', company: '', phone: '8085550142', email: '', addr: 'PO BOX 1', city: 'KAHULUI', state: 'HI', zip: '96732' }, toggles: { cardFee: false },
     items: [{ pn: 'MS 271', desc: 'Saw', qty: 1, ea: 100, sub: 100, sn: ['A1'] }] },
-  billing: { lines: ['PO Box 1'], city: 'Kahului', region: 'HI', postal_code: '96732', country: '' }, ...extra });
+  ...extra });
 
 test('a receipt gets a request (Internal never): warranty only when a serial was typed, signature only when the toggle is on', () => {
   const plain = build('receipt', receiptScreen());

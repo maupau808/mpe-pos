@@ -178,13 +178,16 @@
       $('[data-p="cc"]').textContent = v.cc; $('[data-p="cc"]').hidden = $('[data-p="cclabel"]').hidden = !v.cc.trim();
       $('.body').srcdoc = '<!doctype html><meta charset="utf-8"><body style="margin:12px 14px">' + mail.html;
     }
-    // Ctrl+. (bug report) typed with the keyboard inside a preview frame never reaches the page: pass it up, as History's own document frame does.
-    const bugKey = f => f.addEventListener('load', () => { try { f.contentDocument.addEventListener('keydown', e => {
-      if (e.key === '.' && e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); d.dispatchEvent(new root.KeyboardEvent('keydown', { key: '.', code: 'Period', ctrlKey: true, bubbles: true, cancelable: true })); }
+    // Frame keys never bubble to the dialog. Forward Esc through the page so the Mac preload sees it used, just like a key in To.
+    const plainEscape = e => e.key === 'Escape' && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+    const frameKeys = f => f.addEventListener('load', () => { try { f.contentDocument.addEventListener('keydown', e => {
+      if (!plainEscape(e) && !(e.key === '.' && e.ctrlKey && !e.metaKey && !e.altKey)) return;
+      e.preventDefault();
+      d.dispatchEvent(new root.KeyboardEvent('keydown', { key: e.key, code: e.code, ctrlKey: e.ctrlKey, bubbles: true, cancelable: true }));
     }); } catch (_) { /* a frame we cannot reach keeps its keys */ } });
-    bugKey($('.body'));
+    frameKeys($('.body'));
     const pages = [...d.querySelectorAll('.page')];
-    pages.forEach(bugKey);
+    pages.forEach(frameKeys);
     // No scripts run in the page frames; same-origin only so the frame can be sized to the whole document.
     pages.forEach((f, i) => { f.onload = () => { try { f.style.height = Math.max(1056, f.contentDocument.documentElement.scrollHeight) + 'px'; } catch (_) { /* keep 1056 */ } scale(); }; f.srcdoc = opts.pages[i]; });
     function scale() {
@@ -403,6 +406,10 @@
         if (JSON.stringify({ ...values(), message: priorText ?? field('message').value }) !== clean && !root.confirm('Close without saving your changes? Press Save draft first to keep them.')) return;
         finish(null);
       }
+      d.addEventListener('keydown', e => {
+        if (e.defaultPrevented || !plainEscape(e)) return;
+        e.preventDefault(); e.stopPropagation(); tryClose();
+      });
       d.addEventListener('cancel', e => { e.preventDefault(); tryClose(); });
       d.addEventListener('input', () => { picksOn(); err(''); clearTimeout(timer); timer = setTimeout(preview, 150); });
       d.addEventListener('click', async e => {

@@ -1,8 +1,8 @@
 {
-  "posRelease": "2026.12.22.3",
+  "posRelease": "2026.12.22.4",
   "forceRelease": "2026.10.17.1",
   "desktopRelease": "0.4.36",
-  "publishedAt": "2026-12-23T07:00:43Z",
+  "publishedAt": "2026-12-23T07:14:26Z",
   "desktop": {
     "windows": {
       "version": "0.4.36",
@@ -62,7 +62,7 @@
     }
   },
   "parts": {
-    "release": "2026.12.14.2",
+    "release": "2026.12.23.1",
     "files": [
       {
         "name": "mpe_parts.db",
@@ -116,40 +116,40 @@
       },
       {
         "name": "mpe_parts.html",
-        "size": 162698,
-        "sha256": "37cc44a89d04e81b08aba4d1a337a884d296378e86520d8c9f4edb56cfd66fbb",
+        "size": 165638,
+        "sha256": "8a582fbe78030076ff8856cd72dedb789a0d5c0ee28042f630a21a7fc7c0ef71",
         "chunks": [
           {
-            "fileId": "10wLIWi3dSsB23Cfb7EsyfVI-aQrWdXiO",
-            "name": "MPE-Parts-2026.12.14.2-mpe_parts.html.gz.part-000",
-            "size": 52995,
-            "sha256": "91073e7e6e4cc98044fb753e4817b7c09b8149b20b3d84ebd47f553a5fb9e5ab"
+            "fileId": "1_3EPN28m_uSPK4QUlXv-Z4ZipfI9g-2r",
+            "name": "MPE-Parts-2026.12.23.1-mpe_parts.html.gz.part-000",
+            "size": 53650,
+            "sha256": "d9309bdd32a91d9e8d52d9d5e8b6b8eccddf4c373f622da3f8ac8092c86352a0"
           }
         ]
       },
       {
         "name": "part_number.py",
-        "size": 3561,
-        "sha256": "4fe79d8062d6511b894c185bbab4966b4682f8b89b996e7109b9b2fc8689347a",
+        "size": 4348,
+        "sha256": "073b83ecba0e6f550554e9c7638e8e307c09dcda4cd91d511a3131925d584bbb",
         "chunks": [
           {
-            "fileId": "11y3I9oPCMO2RhjnVhBWM0WHMML3xDJUz",
-            "name": "MPE-Parts-2026.11.20.1-part_number.py.gz.part-000",
-            "size": 1518,
-            "sha256": "0cc06450931f496037cf0dab86a8da7013940eb2349491455bf60c70821a6776"
+            "fileId": "1pdIek2H4iH-CZYQRRBG-fDkHxDZtHH_6",
+            "name": "MPE-Parts-2026.12.23.1-part_number.py.gz.part-000",
+            "size": 1838,
+            "sha256": "e7b8a76d3a701efa56c86ab2dbb49ea859efd695750e039b7a2113b1997a56a0"
           }
         ]
       },
       {
         "name": "part_number.js",
-        "size": 3773,
-        "sha256": "2483bd6e030452193ccc95dc3f0f4f14f17ed21457b8cd4cc1109796c658fa5b",
+        "size": 4468,
+        "sha256": "823f586ed9553c35ee00a07181133229afdf4d4058b7d1666656eb5890bbd58a",
         "chunks": [
           {
-            "fileId": "140KY9ZTBqgEagvvDcdUAMWGqnkbupS0g",
-            "name": "MPE-Parts-2026.11.20.1-part_number.js.gz.part-000",
-            "size": 1685,
-            "sha256": "0c06f4c3127781ff9ad0a94664bcc86a0b376b530544c48721cf458e44985536"
+            "fileId": "1wfEcjK-njcqr7ajymAUbEKBFbRR6yxNE",
+            "name": "MPE-Parts-2026.12.23.1-part_number.js.gz.part-000",
+            "size": 1964,
+            "sha256": "bd7813fea5fa6c9f4ac9edfec38f764befdf73c88a5b65da7b3c5b3ba855f62f"
           }
         ]
       },

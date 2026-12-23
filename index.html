@@ -1385,16 +1385,16 @@ function mpeLoadLib(kind) {
   <script src="ledger-numbering.js"></script>
   <script src="ledger-tab.js"></script>
   <script src="email-draft.js"></script>
-  <script src="email-window.js?v=2026.12.22.3"></script>
-  <script src="ledger-data.js?v=2026.12.22.3"></script>
-  <script src="ledger-host.js?v=2026.12.22.3"></script>
+  <script src="email-window.js?v=2026.12.22.4"></script>
+  <script src="ledger-data.js?v=2026.12.22.4"></script>
+  <script src="ledger-host.js?v=2026.12.22.4"></script>
   <script src="document-renderer.js"></script>
   <script src="shop-settings.js"></script>
   <script src="print-relay.js"></script>
-  <script src="battery-sets.js?v=2026.12.22.3"></script>
-  <script src="set-picker.js?v=2026.12.22.3"></script>
-  <script src="set-recovery.js?v=2026.12.22.3"></script>
-  <script src="battery-cart.js?v=2026.12.22.3"></script>
+  <script src="battery-sets.js?v=2026.12.22.4"></script>
+  <script src="set-picker.js?v=2026.12.22.4"></script>
+  <script src="set-recovery.js?v=2026.12.22.4"></script>
+  <script src="battery-cart.js?v=2026.12.22.4"></script>
 <script>
 // ─── CUSTOMER LIST (generated from QBO export by Playground/Archive/scripts_archive/build_customers.py) ─
 // Do not hand-edit between the markers; re-run the script to refresh.
@@ -1404,7 +1404,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.22.3';
+const POS_RELEASE = '2026.12.22.4';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -9477,7 +9477,7 @@ function buildWarrantyForm() {
 function buildBillTo() {
   if (_docType !== 'invoice' && _docType !== 'quote') return '';
   const esc = _esch;
-  const value = id => document.getElementById(id)?.value.trim() || '';
+  const value = id => upperText(document.getElementById(id)?.value);
   const name = value('custName');
   const company = value('custCompany');
   const cityLine = [value('custCity'), value('custState'), value('custZip')]
@@ -9527,7 +9527,8 @@ function ledgerDocumentRequest(preview) {   // preview: the register's no-save P
       .format(new Date(completion.getTime() + 30 * 86400000));
   }
   const c = order.customer;
-  const billing = ledgerBillingAddress();
+  // Use the same capitalized customer as the rest of the document, including the address.
+  const billing = { lines: c.addr ? [c.addr] : [], city: c.city || '', region: c.state || '', postal_code: c.zip || '', country: '' };
   return {
     po: String(document.getElementById('docPO')?.value || '').trim(),
     ...(receivedByName() ? { received_by: receivedByName() } : {}),   // prints on the signature's Print line
@@ -9872,14 +9873,6 @@ function syncTenderUi() {
   else syncTenderReference();
 }
 
-function ledgerBillingAddress() {
-  const value = id => String(document.getElementById(id)?.value || '').trim();
-  const street = value('custAddr');
-  return {
-    lines: street ? [street] : [], city: value('custCity'), region: value('custState'),
-    postal_code: value('custZip'), country: '',
-  };
-}
 function ledgerErrorCode(error) {
   try {
     const descriptor = error && Object.getOwnPropertyDescriptor(error, 'code');
@@ -13561,7 +13554,7 @@ let partsWin=null,partsOpenerTab=null,partsHelloTimer=null,partsLive=false,parts
 const partsNote=(m,kind)=>flashScanCommand(m,kind||'err');
 function partsSend(msg){msg={...msg,v:1};try{if(partsDesk)partsDesk.send(msg);else if(partsWin&&!partsWin.closed)partsWin.postMessage(msg,PARTS_ORIGIN);}catch(_){}}
 function partsSalesView(){return partsDesk||partsOpenerTab==null||partsOpenerTab===activeTab?q('#salesViewBtn').classList.contains('active'):!!browserTabs.get(partsOpenerTab)?.toggles?.[1];}
-function partsSendState(force){if(!partsLive&&!partsDesk)return;const v=partsSalesView();if(!force&&v===partsLastView)return;partsLastView=v;partsSend({type:'mpe-parts:pos-state',salesView:v,sale:partsDesk?PARTS_PAGE_SALE:'w'+partsOpenerTab});}   // desktop: main forwards only the opener's, so no live gate (a reloaded tab still syncs)
+function partsSendState(force){if(!partsLive&&!partsDesk)return;const v=partsSalesView();if(!force&&v===partsLastView)return;partsLastView=v;partsSend({type:'mpe-parts:pos-state',salesView:v,canReorder:true,sale:partsDesk?PARTS_PAGE_SALE:'w'+partsOpenerTab});}   // desktop: main forwards only the opener's, so no live gate (a reloaded tab still syncs)
 function syncPartsButtons(){const web=!window.mpeDesktop&&!editFrameOpen(),here=partsDesk?typeof partsDesk.open==='function':web;let flag=false;try{flag=localStorage.getItem('mpe.parts.here')==='1';}catch(_){}
  q('#partsBtn').style.display=partsDesk&&here&&partsDesk.inTab!==true?'':'none';   // green button: old app shells only; the new shell has a Parts tab, the website a Parts tab in the tab row
  const tab=q('#cvPartsTab');if(tab)tab.hidden=!(web&&flag);q('#partsMenuBtn').style.display=here?'':'none';}
@@ -13609,6 +13602,19 @@ window.sendPartsLineToPrices=function(i){
  delete inp.dataset.partsHold;
  if(logOtherSuggestion(i))flashScanCommand('Sent to Prices review.','notice');else{inp.dataset.partsHold='1';flashScanCommand('Add a part number and description first.','warn');}
 };
+// Restock is independent of checkout. The Orders receiver resolves the exact make + number
+// against Master and falls back to the book's make for parts outside the price list.
+function partsReorder(m){
+ const reply=f=>partsSend({type:'mpe-parts:reordered',id:m.id,...f});
+ if(partsBad(m.id,40)||!m.id)return;
+ if(partsBad(m.pn,40)||!normalizePN(m.pn)||partsBad(m.make,20)||!m.make.trim()||partsBad(m.desc,120)||
+    [m.make,m.pn,m.desc].some(v=>/^\s*=/.test(v))){reply({ok:false,reason:'Check the make and part number.'});return;}
+ if(!partsDesk&&(!partsLive||!q(`[data-cv-tab="${partsOpenerTab}"]`))){reply({ok:false,reason:PARTS_CLOSED});return;}
+ try{
+  queueReorderAction('FLAG',{signalId:reorderIdentifier('signal'),make:m.make.trim(),partNumber:m.pn.trim(),description:m.desc.trim()||m.pn.trim()});
+  reply({ok:true});
+ }catch(_){reply({ok:false,reason:'Could not save to Need to Order. Try again.'});}
+}
 function partsUndo(m){
  const reply=f=>partsSend({type:'mpe-parts:undone',id:m.id,...f}),e=typeof m.id==='string'?partsAdds.get(m.id):null;
  if(!e){reply({ok:false,reason:'That line is no longer there.'});return;}
@@ -13620,10 +13626,10 @@ function partsUndo(m){
 }
 function handlePartsMessage(m){
  const t=m&&typeof m==='object'&&typeof m.type==='string'&&m.type.startsWith('mpe-parts:')?m.type.slice(10):'';
- if(!['hello','add','undo'].includes(t))return;
+ if(!['hello','add','undo','reorder'].includes(t))return;
  if(m.v!==1){partsNote(PARTS_VERSION_LINE);return;}
  if(t==='hello'){clearTimeout(partsHelloTimer);partsLive=true;if(!partsDesk){try{localStorage.setItem('mpe.parts.here','1');}catch(_){}syncPartsButtons();}partsSendState(true);}
- else if(t==='add')partsAdd(m);else partsUndo(m);
+ else if(t==='add')partsAdd(m);else if(t==='reorder')partsReorder(m);else partsUndo(m);
 }
 window.MPEPartsPos={handle:handlePartsMessage};
 if(partsDesk?.onMessage)partsDesk.onMessage(handlePartsMessage);
