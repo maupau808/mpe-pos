@@ -650,12 +650,26 @@
 
   // Only the saved Bill To and merchandise lines belong on the provider's invoice.
   // Never forward the email recipient, private notes, serials, cost, or raw sheet rows.
-  function requestDetails(live, useRequest) {
+  function requestDetails(live, useRequest, totals) {
     const field = v => s(v).replace(/[\s\x00-\x1f\x7f]+/g, ' ').slice(0, 120);
     const c = L.isPlaceholderBuyer(live) ? {} : live;
     const buyer = { name: field(c.name), company: field(c.company) };
     if (!useRequest) return buyer;
-    const items = live.items.filter(i => !/^note$/i.test(i.pn) && Number(i.qty) > 0 && (i.pn || i.desc));
+    const split = L.splitOrderDiscount(live.items.filter(i => !/^note$/i.test(i.pn)));
+    const items = split.items.filter(i => Number(i.qty) > 0 && (i.pn || i.desc));
+    // Use the customer PDF's totals. Never guess tax, treat a payment as a
+    // discount, or price an incomplete set of rows as the entire invoice.
+    const cents = v => Math.round(Number(v) * 100);
+    let pricing;
+    if (totals) {
+      const subtotal = cents(totals.subtotal), tax = cents(totals.tax), fee = cents(totals.card_fee);
+      const rounding = cents(totals.rounding), discount = cents(totals.discount_after_tax || 0);
+      if (cents(totals.total) !== cents(live.total) || subtotal + tax + fee + rounding - discount !== cents(live.total) ||
+          cents(split.discount) !== discount || cents(split.items.reduce((n, i) => n + i.sub, 0)) !== subtotal)
+        throw new Error('Invoice totals changed. Reopen Email to check the sale.');
+      pricing = { subtotal, tax, fee, rounding, discount, complete: items.length === split.items.length && items.length <= 20,
+        lines: items.slice(0, 20).map(i => ({ unit: cents(i.ea), amount: cents(i.sub), off: cents(i.off || 0) })) };
+    }
     return {
       ...buyer, paymentRequest: true,
       sale: {
@@ -663,13 +677,13 @@
         city: field(c.city), region: field(c.region), zip: field(c.zip),
         invoiceTotal: Number(live.total), date: field(live.date),
         items: items.slice(0, 20).map(i => ({ sku: field(i.pn), description: field(i.desc), qty: Number(i.qty) })),
-        more: items.length > 20,
+        more: items.length > 20, ...(pricing && { pricing }),
       },
     };
   }
 
   // A request is a zero-dollar mark. Both screens wait for the same checked write before offering the link.
-  async function addPayLink(h, r, paymentOptions) {
+  async function addPayLink(h, r, paymentOptions, totals) {
     if (!L.canRequestPayLink(r)) return { ok: false, message: 'Check the remaining balance before adding a link.' };
     let out;
     const useRequest = h.helcim.canPaymentRequest === true;
@@ -678,7 +692,8 @@
       if (fresh.link) return { ok: false, message: 'A link already exists. Reopen Email to change it.' };
       r = fresh.live;
     }
-    try { out = await h.helcim.payLink({ ...requestDetails(r, useRequest), paymentOptions, txnId: r.txnId, number: r.number, total: Number(r.balance) }); }
+    const details = requestDetails(r, useRequest, totals);
+    try { out = await h.helcim.payLink({ ...details, paymentOptions, txnId: r.txnId, number: r.number, total: Number(r.balance) }); }
     catch (_) { out = null; }
     if (!out || !out.ok || !s(out.url) || (useRequest && (!out.paymentRequest || !out.helcimInvoiceId))) return { ok: false, message: s(out && out.message) || 'Helcim did not answer. Try again.' };
     if (useRequest) {
@@ -691,12 +706,12 @@
   }
 
   // The previous request stays in the audit trail. Only a checked, different Helcim invoice may supersede it.
-  async function replacePayLink(h, r, url, settings, paymentOptions, confirmId, cancelOld) {
+  async function replacePayLink(h, r, url, settings, paymentOptions, confirmId, cancelOld, totals) {
     const { live, link } = await verifyPayLinkInvoice(h, r, url, settings);
     if (!h.helcim?.canReplaceLink || !url || !link?.helcimInvoiceId) throw new Error('Reopen Email to check the old link.');
     const revision = link.revision || 1;
     const useRequest = h.helcim.canPaymentRequest === true;
-    const out = await h.helcim.payLink({ ...requestDetails(live, useRequest), number: live.number, txnId: live.txnId, total: live.balance, paymentOptions,
+    const out = await h.helcim.payLink({ ...requestDetails(live, useRequest, totals), number: live.number, txnId: live.txnId, total: live.balance, paymentOptions,
       linkAction: { kind: 'replace', id: link.helcimInvoiceId, revision, ...(link.paymentRequest ? { fromRequest: true } : {}), ...(confirmId ? { confirmId } : {}),
         ...(cancelOld === true && !confirmId && h.helcim.canCancelAndReplace === true ? { cancelOld: true, url } : {}) } });
     if (!useRequest && out?.confirmId) return { confirmId: out.confirmId, number: out.number };

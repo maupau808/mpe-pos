@@ -1935,13 +1935,13 @@
         };
         const add = async paymentOptions => {
           const { live } = await verifyBalance();
-          const out = await addPayLink(host(), live, paymentOptions);
+          const out = await addPayLink(host(), live, paymentOptions, request.totals);
           if (!out.ok) return { error: out.message };
           await confirmLink(out.url);
           return { url: current, ...await setIncluded(true, paymentOptions) };
         };
         const replace = host().helcim?.canReplaceLink ? async (methods, confirmId, cancelOld) => {
-          const out = await K.replacePayLink(host(), r, current, settings, methods, confirmId, cancelOld);
+          const out = await K.replacePayLink(host(), r, current, settings, methods, confirmId, cancelOld, request.totals);
           if (!out.url) return out;
           const draft = await setIncluded(true, methods, out.url);
           await confirmLink(out.url);
