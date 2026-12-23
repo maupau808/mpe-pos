@@ -393,7 +393,7 @@
       ? { billing_address: { lines: r.addrLines || (r.street ? [r.street] : []), city: r.city, region: regionOf(r), postal_code: r.zip, country: '' } }
       : { address: r.addr || '' };
     return {
-      po: s(r.po), type: r.kind, number: r.number || r.txnId, completionAt: completion.toISOString(), documentTime: s(r.time),
+      po: s(r.po), type: r.kind, txnId: r.txnId, number: r.number || r.txnId, completionAt: completion.toISOString(), documentTime: s(r.time),
       // Received by (Transactions Y) prints on the signature's Print line; a receipt or quote prints the signature box only with signature: true.
       ...(s(r.receivedBy) ? { received_by: s(r.receivedBy), ...(r.kind === 'receipt' || r.kind === 'quote' ? { signature: true } : {}) } : {}),
       ...(r.kind === 'invoice' && r.paid > 0 ? { paid: m2(r.paid) } : {}), // part or full payments print as Amount paid / Balance due
@@ -1238,7 +1238,8 @@
     // One load at a time is counted so a local refresh never races it; when the last one ends a waiting local refresh runs.
     async function load(noMove) {
       st.loadOn++; st.loadSeq++;
-      try { return await loadRun(noMove); } finally { st.loadOn--; local.flush(); }
+      const task = st.reading = loadRun(noMove);
+      try { return await task; } finally { st.loadOn--; if (st.reading === task) st.reading = null; local.flush(); }
     }
     async function loadRun(noMove) {
       const h = host();
@@ -1997,11 +1998,11 @@
       return load();
     }
     // ---- The one Edit (D14): the register's sale lines sit in #editSlot (inside the green frame) under the Now editing title; the panel turns into the editor.
-    function startEmbed(r) {
+    function startEmbed(r, ready) {
       const h = host();
       if (st.edit || st.busy || !h || !h.editEmbed) return;
       st.before = null;
-      st.edit = editFlow(h, r, { cardFee: cardFeeOf(r) > 0, storeCredit: r.creditUsed || 0, confirm: text => root.confirm(text), changed: () => drawEdit(), ended: res => endEmbed(r, res) });
+      st.edit = editFlow(h, r, { cardFee: cardFeeOf(r) > 0, storeCredit: r.creditUsed || 0, confirm: text => root.confirm(text), changed: f => { drawEdit(); if (f.everReady) ready?.(); }, ended: res => { ready?.(); return endEmbed(r, res); } });
       draw();
     }
     // The one result: back to the same row (section, sub-tab, search and scroll as they were), a toast, then one fresh load.
@@ -2334,6 +2335,33 @@
       st.backTo = ''; ui.section = 'recent'; ui.q = ''; $('q').value = ''; ui.when = ui.src = ''; ui.closed = []; ui.scroll = 0;
       select(id);
     }
+    // Read the current transaction, never a number search or the first similar
+    // row. A paper scan may arrive during the initial read or with an edit parked.
+    async function openDocument(raw) {
+      const code = String(raw).trim().toUpperCase(), renderer = root.MPEDocumentRenderer;
+      if (st.edit) return toast(LOCK);
+      if (st.openingPaper || st.busy || doc.querySelector('dialog[open]')) return toast('Finish the current action first.');
+      if (!renderer?.validDocumentScan(code)) return toast('Scan the whole document barcode again.');
+      st.openingPaper = true;
+      try {
+        // Share the first load. A deliberate scan on a warm tab refreshes the
+        // record, including unsent rows and edits made at the other counter.
+        const fresh = await (st.reading || load(true));
+        if (!fresh || st.phase !== 'ready') return toast('Could not check this document. Refresh History and scan again.');
+        if (code.startsWith('~Q')) await st.qboRun;
+        if (frameHidden() || doc.hidden) return;
+        if (st.edit || st.busy || doc.querySelector('dialog[open]')) return toast(LOCK);
+        const matches = st.records.filter(r => renderer.documentCode(r.txnId) === code);
+        if (matches.length !== 1) return toast(matches.length ? 'More than one match. Find the document in History.' : 'Document not in History yet. Check the original register and scan again.');
+        const r = matches[0];
+        showSale(r.txnId, true);
+        if (!actionsFor(r, false).some(a => a.act === 'edit')) return toast('This document is read-only.');
+        if (!host()?.editEmbed || ui.sel !== r.txnId) return toast('Open Edit in History after the register updates.');
+        // A rapid item scan must never land in the parked sale while the edit is starting.
+        await new Promise(resolve => startEmbed(r, resolve));
+      } catch (_) { toast('Could not open this document. Find it in History.'); }
+      finally { st.openingPaper = false; }
+    }
     function go(number) {
       const r = st.records.find(x => (x.number || x.txnId) === number);
       if (!r) return;
@@ -2480,7 +2508,9 @@
         e.preventDefault(); e.stopPropagation();
         if (saved && saved.el.value !== saved.v) { saved.el.value = saved.v; saved.el.dispatchEvent(new root.Event('input', { bubbles: true })); }
         const code = burst; burst = ''; saved = null;
-        send(code);
+        if (root.MPEDocumentRenderer?.isDocumentScan?.(code)) void openDocument(code);
+        else if (st.openingPaper) toast('Wait for Edit and scan that item again.');
+        else send(code);
         return;
       }
       if (!fast) burst = '';
@@ -2557,8 +2587,11 @@
     root.addEventListener('resize', () => local.flush()); // the website's hidden frame resizes when it is shown again
     root.addEventListener('resize', showHeld);
     api.refresh = autoLoad;
+    api.openDocument = openDocument;
+    root.addEventListener('mpe-paper-rescan', () => toast('Wait for Edit and scan that item again.'));
     load();
-    if (root.mpeDesktop && root.mpeDesktop.onShowSale) root.mpeDesktop.onShowSale(id => showSale(String(id)));
+    if (root.mpeDesktop && root.mpeDesktop.onShowSale) root.mpeDesktop.onShowSale(id =>
+      root.MPEDocumentRenderer?.isDocumentScan?.(id) ? openDocument(id) : showSale(String(id)));
   }
 
   const ICON = {

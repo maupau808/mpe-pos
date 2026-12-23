@@ -1383,18 +1383,18 @@ function mpeLoadLib(kind) {
   <script src="option-swipe.js?v=2026.12.18.5"></script>
   <script src="ledger-contact.js"></script>
   <script src="ledger-numbering.js"></script>
-  <script src="ledger-tab.js"></script>
+  <script src="ledger-tab.js?v=2026.12.22.5"></script>
   <script src="email-draft.js"></script>
-  <script src="email-window.js?v=2026.12.22.4"></script>
-  <script src="ledger-data.js?v=2026.12.22.4"></script>
-  <script src="ledger-host.js?v=2026.12.22.4"></script>
-  <script src="document-renderer.js"></script>
+  <script src="email-window.js?v=2026.12.22.5"></script>
+  <script src="ledger-data.js?v=2026.12.22.5"></script>
+  <script src="ledger-host.js?v=2026.12.22.5"></script>
+  <script src="document-renderer.js?v=2026.12.22.5"></script>
   <script src="shop-settings.js"></script>
   <script src="print-relay.js"></script>
-  <script src="battery-sets.js?v=2026.12.22.4"></script>
-  <script src="set-picker.js?v=2026.12.22.4"></script>
-  <script src="set-recovery.js?v=2026.12.22.4"></script>
-  <script src="battery-cart.js?v=2026.12.22.4"></script>
+  <script src="battery-sets.js?v=2026.12.22.5"></script>
+  <script src="set-picker.js?v=2026.12.22.5"></script>
+  <script src="set-recovery.js?v=2026.12.22.5"></script>
+  <script src="battery-cart.js?v=2026.12.22.5"></script>
 <script>
 // ─── CUSTOMER LIST (generated from QBO export by Playground/Archive/scripts_archive/build_customers.py) ─
 // Do not hand-edit between the markers; re-run the script to refresh.
@@ -1404,7 +1404,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.22.4';
+const POS_RELEASE = '2026.12.22.5';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -4310,7 +4310,20 @@ function editScanKept(row) {
   setScanStatus(message, 'warn');
   flashScanCommand(message, 'warn');
 }
+// A saved document belongs to History. It is never a product, a serial or a command.
+let browserHistory = null;
 function acceptDecodedScan(rawValue, format, options = {}) {
+  const paper = String(rawValue || '').trim().toUpperCase();
+  if (window.MPEDocumentRenderer?.isDocumentScan?.(paper)) {
+    if (_embeddedEdit || MPE_EDIT_SESSION_PAGE) { flashScanCommand('Finish or cancel the edit first', 'warn'); return; }
+    if (!window.MPEDocumentRenderer.validDocumentScan(paper)) { flashScanCommand('Scan the whole document barcode again', 'warn'); return; }
+    if (!options.claimed && !claimScannedValue(paper, options.acceptedAt || Date.now(), format)) return;
+    if (window.mpeDesktop?.scanner?.openDocument) window.mpeDesktop.scanner.openDocument(paper);
+    else if (browserHistory?.openDocument) browserHistory.openDocument(paper);
+    else flashScanCommand('Open History to find this document. The register needs its update.', 'warn');
+    return;
+  }
+  if (browserHistory?.openingDocument?.()) { flashScanCommand('History is opening. Scan that item again in the edit.', 'warn'); return; }
   if (window.MPESetPicker?.scan(String(rawValue || '').trim(), format === 'hardware')) return;
   if (_nextTransactionBusy) { flashScanCommand('Saving the sale — scan again in a moment', 'warn'); return false; }
   try {
@@ -4700,7 +4713,7 @@ function onHardwareScanKeydown(event) {
     restoreHardwareScanOrigin(origin);
     closeAllDropdowns();
     acceptDecodedScan(value, 'hardware', { acceptedAt: hardwareKeyWallTime(now) });
-    return;
+    return window.MPEDocumentRenderer?.isDocumentScan?.(value) || browserHistory?.openingDocument?.();
   }
   if (event.key.length !== 1) {
     if (now - hardwareScanLastAt > SCAN_HARDWARE_INTERKEY_MAX_MS) resetHardwareScanCapture();
@@ -9533,6 +9546,7 @@ function ledgerDocumentRequest(preview) {   // preview: the register's no-save P
     po: String(document.getElementById('docPO')?.value || '').trim(),
     ...(receivedByName() ? { received_by: receivedByName() } : {}),   // prints on the signature's Print line
     type: _docType,
+    ...((_reprintSource?.txnId || _currentTxnId) ? { txnId: _reprintSource?.txnId || _currentTxnId } : {}),
     number,
     completionAt: completion.toISOString(),
     dueDate,
@@ -9780,6 +9794,7 @@ function releaseLedgerOutputUi() {
 }
 
 function cleanupPrint() {
+  document.querySelectorAll('.wrap .paper-slot').forEach(el => el.remove());
   restoreScreenMoneyFormatting();
   // Restore any blanked discount descriptions
   tbody.querySelectorAll('.discount-desc-input').forEach(el => {
@@ -10016,7 +10031,7 @@ async function prepareAndSaveForPrint(
       }
       // Set this only after output preparation and history have both succeeded,
       // so a failed commit never strands the retry.
-      if (prepareOutput) _printPrepared = true;
+      if (prepareOutput) { markSavedPrint(); _printPrepared = true; }
       updateScreenDocTitle();
       releaseLedgerOutputUi();
       if (!prepareOutput) { queueRegDepositUse(); void flushRegCredit(); }   // a Save with no output: the deposit taken is still recorded (a print queues it after the output)
@@ -10039,6 +10054,23 @@ async function prepareAndSaveForPrint(
   }
 }
 
+// The fallback is built before saving assigns a transaction id. Attach the
+// barcode only after the same save as the official document, on both copies.
+function markSavedPrint() {
+  if (_docType === 'internal') return;
+  const renderer = window.MPEDocumentRenderer;
+  const strip = renderer?.documentStrip?.(_reprintSource?.txnId || _currentTxnId);
+  if (!strip) return;
+  if (!document.getElementById('documentStripStyle')) {
+    const css = document.createElement('style');
+    css.id = 'documentStripStyle';
+    css.textContent = renderer.documentStripCss + ' @media screen{.document-strip{display:none}} @media print{.wrap:has(.document-strip){--paper-height:11in;--paper-left:1.5cm;--paper-edge:1.5cm}}';
+    document.head.append(css);
+  }
+  for (const summary of document.querySelectorAll('.wrap .bottom-bar .summary, #printCopy2 .totals-row .summary')) {
+    if (!summary.closest('#counterView') && !summary.querySelector('.document-strip')) summary.insertAdjacentHTML('beforeend', strip);
+  }
+}
 function prepareLegacyBeforePrint() {
   if (window.MPEBatteryCart?.blocked()) return false;
   if (_printPrepared) return true;
@@ -10053,6 +10085,7 @@ function prepareLegacyBeforePrint() {
       cleanupPrint();
       return false;
     }
+    markSavedPrint();
     _printPrepared = true;
     return true;
   } catch (error) {
@@ -13541,7 +13574,7 @@ function addTab(){if(editFrameOpen())return;const id=nextTab++,b=document.create
 // page hides its copy there; the website draws it here and History's frame sits under it.
 // History (Ledger) tab: last of the fixed tabs, never closed. The app shows it in its native tab strip instead.
 let ledgerTab=null;
-if(window.mpeDesktop){q('.cv-tabbar').hidden=true;window.mpeDesktop.onLedgerSale?.(openLedgerSale);window.mpeDesktop.onEditSession?.(runEditSessionAndReport);}else{if(MPE_EDIT_SESSION_PAGE){window.addEventListener('message',e=>{if(e.source!==window.parent||e.origin!==location.origin||!e.data)return;if(e.data.type==='edit-session')void runEditSessionAndReport(e.data.request);else if(e.data.type==='edit-command')void runEditCommand(e.data.command);else if(e.data.type==='edit-key')runEditKey(e.data);else if(e.data.type==='edit-scan')runEditScan(e.data);});window.parent.postMessage({type:'edit-ready'},location.origin);}nextTab=1;addTab();q('#cvNew').onclick=addTab;ledgerTab=MPE_EDIT_SESSION_PAGE?null:window.MPELedgerTab?.install({document,window,tabs:q('.cv-tabbar'),header:q('.cv-tabbar'),host:root,onShow:()=>qa('#cvTabs .cv-tab[data-cv-tab]').forEach(b=>b.classList.remove('active')),onOpenSale:sale=>{addTab();openLedgerSale(sale);},scanKeydown:onHardwareScanKeydown,onScan:()=>activateTab(activeTab)})||null;if(!MPE_EDIT_SESSION_PAGE){const fx=q('#cvFixedTabs'),pt=document.createElement('button');pt.type='button';pt.id='cvPartsTab';pt.className='cv-tab cv-ledger-tab';pt.title='Parts Lookup — open the parts books';pt.hidden=true;pt.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/><circle cx="12" cy="12" r="3"/></svg><span>Parts Lookup</span>';pt.onclick=()=>openPartsBooks();fx.prepend(pt);}}
+if(window.mpeDesktop){q('.cv-tabbar').hidden=true;window.mpeDesktop.onLedgerSale?.(openLedgerSale);window.mpeDesktop.onEditSession?.(runEditSessionAndReport);}else{if(MPE_EDIT_SESSION_PAGE){window.addEventListener('message',e=>{if(e.source!==window.parent||e.origin!==location.origin||!e.data)return;if(e.data.type==='edit-session')void runEditSessionAndReport(e.data.request);else if(e.data.type==='edit-command')void runEditCommand(e.data.command);else if(e.data.type==='edit-key')runEditKey(e.data);else if(e.data.type==='edit-scan')runEditScan(e.data);});window.parent.postMessage({type:'edit-ready'},location.origin);}nextTab=1;addTab();q('#cvNew').onclick=addTab;browserHistory=ledgerTab=MPE_EDIT_SESSION_PAGE?null:window.MPELedgerTab?.install({document,window,tabs:q('.cv-tabbar'),header:q('.cv-tabbar'),host:root,onShow:()=>qa('#cvTabs .cv-tab[data-cv-tab]').forEach(b=>b.classList.remove('active')),onOpenSale:sale=>{addTab();openLedgerSale(sale);},scanKeydown:onHardwareScanKeydown,onScan:()=>activateTab(activeTab)})||null;if(!MPE_EDIT_SESSION_PAGE){const fx=q('#cvFixedTabs'),pt=document.createElement('button');pt.type='button';pt.id='cvPartsTab';pt.className='cv-tab cv-ledger-tab';pt.title='Parts Lookup — open the parts books';pt.hidden=true;pt.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/><circle cx="12" cy="12" r="3"/></svg><span>Parts Lookup</span>';pt.onclick=()=>openPartsBooks();fx.prepend(pt);}}
 if(window.mpeDesktop){if(MPE_EDIT_SESSION_PAGE&&typeof window.mpeDesktop.onEditCommand==='function')window.mpeDesktop.onEditCommand(c=>void runEditCommand(c));}else if(!MPE_EDIT_SESSION_PAGE)root.addEventListener('load',e=>{if(e.target.classList?.contains('cv-ledger-frame'))qa('iframe[data-mpe-embed]').forEach(f=>f.remove());},true);   // A4: a (re)loaded History frame drops any orphaned edit frame
 const oldIdle=posRegisterIsIdleAndEmpty;posRegisterIsIdleAndEmpty=function(){if(document.querySelector('iframe[data-mpe-embed]')||q('#cvEntry').value.trim())return false;for(const [id,state] of browserTabs){if(id!==activeTab&&(state.entry.trim()||state.customer.some(Boolean)||state.rows.some(row=>row.nodeType===1&&row.querySelector('.part-input')?.value.trim())))return false;}return oldIdle();};
 q('#cvClassic').checked=localStorage.getItem(VIEW_KEY)==='1';if(!q('#cvClassic').checked)mount();

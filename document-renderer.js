@@ -238,6 +238,86 @@ function warrantyForm(customer, fill) {
 
 // copy: absent prints as before (Ledger parity); 'customer' keeps only the PO line, 'merchant' keeps the whole signature box; a receipt's 'shop' copy carries the warranty form.
 // Each copy is labeled when the template has the counter.copy piece (an older cached template simply has no label).
+// A print identifies the saved transaction, never its current type or provisional
+// display number. Pack the usual TX-MMDD-HHMM-SS[-place] losslessly into 7 characters.
+// Zero is reserved for an old register without a place. Keep disambiguating suffixes.
+function documentCode(id) {
+  if (typeof id !== 'string' || !id) return '';
+  const m = /^TX-(\d{4})-(\d{4})-(\d{2})(?:-([1-9]))?(-\d+)?$/.exec(id);
+  if (m) return '~D' + Number(m[1]+m[2]+m[3]+(m[4] || '0')).toString(36).toUpperCase().padStart(7,'0') + (m[5] || '');
+  if (/^qbo:\d+$/.test(id)) return '~Q' + id.slice(4);
+  // Earlier and imported ids. Match the complete key and refuse ambiguous matches.
+  return /^[A-Za-z0-9_:.-]{1,80}$/.test(id) ? '~X' + id.toUpperCase() : '';
+}
+function isDocumentScan(value) {
+  return typeof value === 'string' && /^~[DQX]/i.test(value);
+}
+function validDocumentScan(value) {
+  return typeof value === 'string' && /^~(?:D[A-Z0-9]{7,8}(?:-\d{1,8})?|Q\d{1,20}|X[A-Z0-9_:.-]{1,80})$/i.test(value);
+}
+
+// Code 128 B, the same symbol table and checksum as Tools/tagprint.html.
+// Only generated numeric geometry enters the document (no customer text or URL).
+const CODE128_PATTERNS=("212222,222122,222221,121223,121322,131222,122213,122312,132212,221213,221312,231212,112232,122132,122231,113222,"+
+"123122,123221,223211,221132,221231,213212,223112,312131,311222,321122,321221,312212,322112,322211,212123,212321,232121,111323,"+
+"131123,131321,112313,132113,132311,211313,231113,231311,112133,112331,132131,113123,113321,133121,313121,211331,231131,213113,"+
+"213311,213131,311123,311321,331121,312113,312311,332111,314111,221411,431111,111224,111422,121124,121421,141122,141221,112214,"+
+"112412,122114,122411,142112,142211,241211,221114,413111,241112,134111,111242,121142,121241,114212,124112,124211,411212,421112,"+
+"421211,212141,214121,412121,111143,111341,131141,114113,114311,411113,411311,113141,114131,311141,411131,211412,211214,211232,2331112").split(",");
+function code128b(text){
+  text=String(text);
+  if(!/^[\x20-\x7e]+$/.test(text)) throw new Error('Code 128 supports printable letters, numbers, spaces, and punctuation only');
+  const values=[104].concat([...String(text)].map(c=>c.charCodeAt(0)-32));
+  let check=values[0]; for(let i=1;i<values.length;i++) check+=i*values[i];
+  return values.concat([check%103,106]).map(v=>CODE128_PATTERNS[v]).join('');
+}
+function documentStrip(id) {
+  const code = documentCode(id);
+  if (!code) return '';
+  let x=10, path='';
+  for (const [i,d] of [...code128b(code)].entries()) {
+    if (!(i%2)) path+='M'+x+' 0h'+d+'v25H'+x+'Z';
+    x+=Number(d);
+  }
+  const width=x+10;
+  return `<span class="paper-slot"><svg class="document-strip" aria-label="History barcode" xmlns="http://www.w3.org/2000/svg" style="width:${width/100}in;height:.25in" viewBox="0 0 ${width} 25" preserveAspectRatio="none"><path fill="#000" d="${path}"/></svg></span>`;
+}
+
+// Position from the actual paginated Total, not the item count. Subtract half
+// a line before rounding so a Total flush with an edge stays on its own page.
+// No in-flow height, including on the last possible line. Keep clear of the
+// signature, warranty form and review block by moving alongside Total if needed.
+const documentStripCss = `
+  :is(.wrap,.sheet):has(.document-strip){position:relative;anchor-scope:--sale-total,--sale-end;
+    --paper-height:calc(11in - 3cm);--paper-edge:0px;--paper-left:0px}
+  .sheet:has(.document-strip){--paper-height:10.1in}
+  .paper-slot{position:absolute;left:0;bottom:0;width:0;height:24px;pointer-events:none;container:paper-slot / size}
+  .document-strip{display:block;position:absolute;left:-.1in;bottom:0;max-width:3.5in}
+  :is(.totals-row,.bottom-bar,.after):has(.document-strip){position:relative}
+  .totals-row:has(>.pay) .document-strip{left:2.25in}
+  @media print{
+    @supports (top:anchor(--sale-total bottom)) and (top:round(up,1px,1px)){
+      :is(.totals-row,.bottom-bar,.after):has(.document-strip){position:static}
+      :is(.wrap,.sheet):has(.document-strip) :is(.summary,.totals)>.total{anchor-name:--sale-total}
+      :is(.wrap,.sheet):has(.document-strip)>:last-child{anchor-name:--sale-end}
+      .paper-slot{
+        /* bottom measures from the end of the sheet. Convert the anchors
+           to distances from its start before finding the Letter page edge. */
+        --line:calc(100% - anchor(--sale-total bottom));
+        --foot:calc(round(up,var(--line) - 12px,var(--paper-height)) - var(--paper-edge) - 4px);
+        --end:calc(100% - anchor(--sale-end bottom,anchor(--sale-total bottom)));
+        --space:calc(var(--foot) - var(--end) - 28px);
+        top:calc(anchor(--sale-total bottom) - 24px);height:auto;left:var(--paper-left);
+        bottom:calc(100% - max(var(--line),min(var(--foot),var(--space)*10000)))
+      }
+      /* Only an inline invoice needs to clear payment instructions on the left. */
+      @container paper-slot (height > 25px){
+        .totals-row:has(>.pay) .document-strip{left:-.1in}
+      }
+    }
+  }
+`;
+
 function renderOfficialHtml(template, facts, extras, settings, copy) {
   const pieces = template instanceof Map ? template : parseTemplate(template);
   const piece = (name) => {
@@ -348,9 +428,10 @@ function renderOfficialHtml(template, facts, extras, settings, copy) {
   const footerKeys = { invoice: ['invoice_footer_1', 'invoice_footer_2'], quote: [], receipt: ['receipt_footer'] }[kind];
   const footers = footerKeys.map((key) => words(key === 'invoice_footer_1' && extra.pay_link ? payLinkFooter(extra.pay_options) : cfg[key])).filter(Boolean);
   const contact = [cfg.phone, cfg.email].filter(Boolean).join(' · ');
+  const strip = documentStrip(issued.transaction_id);
   const page = {
-    title: escape(title), number: escape(number), shop_name: escape(cfg.shop_name), css: piece(`${style}.css`), revised,
-    rows: rows.join(''), sums: sumsHtml,
+    title: escape(title), number: escape(number), shop_name: escape(cfg.shop_name), css: piece(`${style}.css`) + (strip ? documentStripCss : ''), revised,
+    rows: rows.join(''), sums: sumsHtml + strip,
   };
   const lines = (values) => values.map((text) => fill('line', { text: escape(text) })).join('');
   const paragraphs = (values) => values.map((text) => fill('p', { text: escape(text).replace(/\n/g, '<br>') })).join('');
@@ -437,5 +518,6 @@ return {
   parseTemplate,
   renderOfficialHtml,
   strictSettings,
+  documentCode, isDocumentScan, validDocumentScan, documentStrip, documentStripCss,
 };
 });

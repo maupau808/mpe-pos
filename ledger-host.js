@@ -342,7 +342,9 @@
         openSale: async request => { p.postMessage(request, w.location.origin); },
         // The website saves an edit in a hidden copy of the register (same origin, same saved data), so the sale on screen is never touched.
         editSession: request => webEditSession(p, request),
-        embedEdit: (request, handlers) => webEmbedSession(p, w, request, handlers),
+        // The editor accepts messages only from its parent register. Start the
+        // session there so the sender is the register, never a sibling iframe.
+        embedEdit: (request, handlers) => (p.MPELedgerHostKit?.webEmbedSession || webEmbedSession)(p, w, request, handlers),
         pdfRefresh: false,
         // Ask Drive for the version first so open History pages see payment and void results.
         qboHistory: typeof w.DecompressionStream === 'function' ? async known => {

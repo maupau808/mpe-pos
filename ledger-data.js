@@ -117,7 +117,7 @@
     });
     const t = q.totals;
     return {
-      issued: { document_type: q.type, document_number: q.number, document_date: day, document_time: renderer.documentTime(q), due_date: q.dueDate || null },
+      issued: { document_type: q.type, ...(q.txnId ? { transaction_id: q.txnId } : {}), document_number: q.number, document_date: day, document_time: renderer.documentTime(q), due_date: q.dueDate || null },
       customer, lines,
       totals: { subtotal: t.subtotal, card_fee: t.card_fee == null ? '0.00' : t.card_fee, tax: t.tax, rounding: t.rounding == null ? '0.00' : t.rounding, total: t.total,
         ...(t.discount_after_tax != null && Number(t.discount_after_tax) !== 0 ? { discount_after_tax: t.discount_after_tax, ...(t.discount_after_tax_percent != null ? { discount_after_tax_percent: t.discount_after_tax_percent } : {}) } : {}) },

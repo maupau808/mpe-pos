@@ -16,7 +16,7 @@ assert.ok(start > 0 && end > start);
 
 const build = (docType, screen = {}) => {
   const sandbox = {
-    _docType: docType,
+    _docType: docType, _currentTxnId: screen.txnId || null, _reprintSource: screen.reprint || null,
     document: { getElementById: (id) => (id === 'docPO' && screen.po !== undefined ? { value: screen.po }
       : id === 'docReceivedBy' && screen.receivedBy !== undefined ? { value: screen.receivedBy }
       : id === 'signatureBtn' && screen.signature ? { classList: { contains: (c) => c === 'active' } } : null) },
@@ -53,7 +53,10 @@ test('an invoice and a quote print from the sale screen with the new L/Q numbers
     ],
   });
   const screen = (number, cardFee = false) => ({ order: order(cardFee), number, date: '2026-10-31T01:30:00.000Z', po: ' PO-5 ' });
-  const invoice = build('invoice', screen('L21001'));
+  const invoice = build('invoice', { ...screen('L21001'), txnId: 'TX-1030-1530-00-2' });
+  assert.equal(factsFromRequest(JSON.parse(JSON.stringify(invoice))).issued.transaction_id, 'TX-1030-1530-00-2');
+  const reprint = build('invoice', { ...screen('L21001'), txnId: 'another', reprint: { txnId: invoice.txnId } });
+  assert.equal(reprint.txnId, invoice.txnId);
   assert.equal(invoice.number, 'L21001');
   assert.equal(invoice.po, 'PO-5');
   assert.equal(invoice.dueDate, '2026-11-29');

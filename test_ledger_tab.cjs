@@ -88,10 +88,11 @@ test('message shape: four kinds, plain bounded txn, txnId except for a new invoi
 test('register: History button gone, Ledger loads in the tab row, sale tabs unchanged', () => {
   assert.doesNotMatch(html, /id="txnHistoryBtn"/);
   assert.doesNotMatch(html, /q\('#txnHistoryBtn'\)/, 'counter view no longer looks it up');
-  assert.match(html, /<script src="ledger-tab\.js"><\/script>/);
+  const release = html.match(/const POS_RELEASE = '([^']+)'/)[1];
+  for (const name of ['ledger-tab','document-renderer']) assert.ok(html.includes(name+'.js?v='+release));
   // The browser row adds Sale 1 first, then Ledger is prepended; the app keeps its native strip.
   // K8 (Trevor 2026-11-13): the app's own strip is the one static tab bar, so the app always hides the page's bar.
-  assert.match(html, /if\(window\.mpeDesktop\)\{q\('\.cv-tabbar'\)\.hidden=true;window\.mpeDesktop\.onLedgerSale\?\.\(openLedgerSale\);window\.mpeDesktop\.onEditSession\?\.\(runEditSessionAndReport\);\}else\{if\(MPE_EDIT_SESSION_PAGE\)\{.*?\}nextTab=1;addTab\(\);q\('#cvNew'\)\.onclick=addTab;ledgerTab=MPE_EDIT_SESSION_PAGE\?null:window\.MPELedgerTab\?\.install\(\{document,window,tabs:q\('\.cv-tabbar'\),/);
+  assert.match(html, /if\(window\.mpeDesktop\)\{q\('\.cv-tabbar'\)\.hidden=true;window\.mpeDesktop\.onLedgerSale\?\.\(openLedgerSale\);window\.mpeDesktop\.onEditSession\?\.\(runEditSessionAndReport\);\}else\{if\(MPE_EDIT_SESSION_PAGE\)\{.*?\}nextTab=1;addTab\(\);q\('#cvNew'\)\.onclick=addTab;browserHistory=ledgerTab=MPE_EDIT_SESSION_PAGE\?null:window\.MPELedgerTab\?\.install\(\{document,window,tabs:q\('\.cv-tabbar'\),/);
   assert.match(html, /install\(\{document,window,tabs:q\('\.cv-tabbar'\),header:q\('\.cv-tabbar'\),/, 'History goes first in the tab bar, left of Sale 1');
   assert.match(html, /fx\.prepend\(pt\);\}\}/, 'the right-hand group holds Parts only');
   assert.match(html, /<nav class="cv-tabbar"[^>]*><div class="cv-tabs" id="cvTabs"><\/div><button class="cv-new"[^>]*>\+<\/button><span class="cv-spacer"><\/span><div class="cv-tabs cv-fixed-tabs" id="cvFixedTabs"><\/div><\/nav>/, 'sale tabs, + and the gold group sit in the tab bar');
@@ -171,7 +172,7 @@ test('A1: the edit-key listener is created in the register window, so the frame 
   // postMessage stamps event.source with the window whose code calls it (the incumbent). forwardScans is loaded by index.html
   // (this script) and only attaches its listener to History's window, so the poster is the register window = the frame's parent.
   const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
-  assert.match(html, /<script src="ledger-tab\.js"><\/script>/, 'ledger-tab.js runs in the register document');
+  assert.match(html, /<script src="ledger-tab\.js\?v=[\d.]+"><\/script>/, 'ledger-tab.js runs in the register document');
   const ledger = fs.readFileSync(path.join(__dirname, 'ledger.html'), 'utf8');
   assert.doesNotMatch(ledger, /ledger-tab\.js/, 'History never loads it, so the poster is never History');
 });

@@ -82,7 +82,22 @@
       const sale = saleMessage(event.data);
       if (sale) onOpenSale(sale);
     });
-    return { show, hide, isShown: () => shown, button };
+    let opening = false;
+    async function openDocument(code) {
+      if (opening) return;
+      opening = true;
+      try {
+        show();
+        if (!frame.contentWindow.MPELedger?.openDocument) {
+          await new Promise(resolve => {
+            const timeout = window.setTimeout(resolve, 10000);
+            frame.addEventListener('load', () => { window.clearTimeout(timeout); resolve(); }, { once: true });
+          });
+        }
+        if (shown) await frame.contentWindow.MPELedger?.openDocument?.(code);
+      } finally { opening = false; }
+    }
+    return { show, hide, openDocument, openingDocument: () => opening, isShown: () => shown, button };
   }
 
   // Every key in the Ledger frame passes the register's scanner test first. A proven scan ends with the register
@@ -104,11 +119,11 @@
         return;
       }
       const before = event.defaultPrevented;
-      scanKeydown(event);
+      const keepHistory = scanKeydown(event);
       if (before || !event.defaultPrevented || (event.key !== 'Enter' && event.key !== 'Tab')) return;
       const field = win.document.activeElement;
       if (field && field.tagName === 'INPUT') field.dispatchEvent(new win.Event('input', { bubbles: true }));
-      if (onScan) onScan();
+      if (!keepHistory && onScan) onScan();
     }, true);
   }
 
