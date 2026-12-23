@@ -170,6 +170,26 @@ test('the Print button, Manual print, Save PDF and Email try the template first 
   assert.doesNotMatch(auto.slice(0, auto.indexOf('mpeDesktop.printDocument')), /documentPagesFor|templatePdfBlob|readTemplate/);
 });
 
+test('the counter QR carries the exact register number, still accepts old keys and ignores product numbers', () => {
+  const R = require('./document-renderer.js');
+  const record = { txnId: 'TX-1222-1032-15-2', number: 'R21011' };
+  const key = R.documentCode(record.txnId);
+  assert.ok(R.matchesDocument(key, record));
+  for (const number of ['R21011', 'Q31001', 'L41035', 'R110004', 'Q51001']) {
+    assert.equal(R.documentCode(record.txnId, number), number);
+    assert.ok(R.validDocumentScan(number));
+    assert.ok(R.matchesDocument(number, { ...record, number }));
+    assert.ok(!R.matchesDocument(number, { ...record, number: number + '0' }));
+  }
+  for (const value of ['1001100', 'Q110000332', 'R91001', 'L21000', 'R2101', 'Q11001X']) {
+    assert.ok(!R.isDocumentScan(value));
+    assert.equal(R.documentCode(record.txnId, value), key);
+  }
+  assert.equal(R.documentStrip(null, 'R21011'), '');
+  assert.match(R.documentStrip(null, 'PREVIEW', true), /Preview QR sample/);
+  assert.match(R.documentStrip(record.txnId, record.number), /History QR/);
+});
+
 test('the shared printed heading uses the saved Hawaii time, including register and History copies', () => {
   const L = require('./ledger-data.js');
   const P = require('./ledger.js');

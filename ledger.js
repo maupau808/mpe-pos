@@ -2348,7 +2348,7 @@
       st.backTo = ''; ui.section = 'recent'; ui.q = ''; $('q').value = ''; ui.when = ui.src = ''; ui.closed = []; ui.scroll = 0;
       select(id);
     }
-    // Read the current transaction, never a number search or the first similar
+    // Require one exact paper number or legacy key. Never open a similar
     // row. A paper scan may arrive during the initial read or with an edit parked.
     async function openDocument(raw) {
       const code = String(raw).trim().toUpperCase(), renderer = root.MPEDocumentRenderer;
@@ -2366,7 +2366,7 @@
         if (code.startsWith('~Q')) await st.qboRun;
         if (frameHidden() || doc.hidden) return;
         if (st.edit || st.busy || doc.querySelector('dialog[open]')) return toast(LOCK);
-        const matches = st.records.filter(r => renderer.documentCode(r.txnId) === code);
+        const matches = st.records.filter(r => renderer.matchesDocument(code, r));
         if (matches.length !== 1) return toast(matches.length ? 'More than one match. Find the document in History.' : 'Document not in History yet. Check the original register and scan again.');
         const r = matches[0];
         showSale(r.txnId, true);
