@@ -648,6 +648,26 @@
     return { live, link };
   }
 
+  // Only the saved Bill To and merchandise lines belong on the provider's invoice.
+  // Never forward the email recipient, private notes, serials, cost, or raw sheet rows.
+  function requestDetails(live, useRequest) {
+    const field = v => s(v).replace(/[\s\x00-\x1f\x7f]+/g, ' ').slice(0, 120);
+    const c = L.isPlaceholderBuyer(live) ? {} : live;
+    const buyer = { name: field(c.name), company: field(c.company) };
+    if (!useRequest) return buyer;
+    const items = live.items.filter(i => !/^note$/i.test(i.pn) && Number(i.qty) > 0 && (i.pn || i.desc));
+    return {
+      ...buyer, paymentRequest: true,
+      sale: {
+        phone: field(c.phone), email: field(c.email), street: field(c.street),
+        city: field(c.city), region: field(c.region), zip: field(c.zip),
+        invoiceTotal: Number(live.total), date: field(live.date),
+        items: items.slice(0, 20).map(i => ({ sku: field(i.pn), description: field(i.desc), qty: Number(i.qty) })),
+        more: items.length > 20,
+      },
+    };
+  }
+
   // A request is a zero-dollar mark. Both screens wait for the same checked write before offering the link.
   async function addPayLink(h, r, paymentOptions) {
     if (!L.canRequestPayLink(r)) return { ok: false, message: 'Check the remaining balance before adding a link.' };
@@ -656,8 +676,9 @@
     if (useRequest) {
       const fresh = await verifyPayLinkInvoice(h, r, '', { enabled: true, ...paymentOptions });
       if (fresh.link) return { ok: false, message: 'A link already exists. Reopen Email to change it.' };
+      r = fresh.live;
     }
-    try { out = await h.helcim.payLink({ ...(useRequest ? { paymentRequest: true } : {}), paymentOptions, txnId: r.txnId, number: r.number, total: Number(r.balance), name: s(r.name).slice(0, 120), company: s(r.company).slice(0, 120) }); } // main rejects bad input (thrown): caught below
+    try { out = await h.helcim.payLink({ ...requestDetails(r, useRequest), paymentOptions, txnId: r.txnId, number: r.number, total: Number(r.balance) }); }
     catch (_) { out = null; }
     if (!out || !out.ok || !s(out.url) || (useRequest && (!out.paymentRequest || !out.helcimInvoiceId))) return { ok: false, message: s(out && out.message) || 'Helcim did not answer. Try again.' };
     if (useRequest) {
@@ -675,8 +696,7 @@
     if (!h.helcim?.canReplaceLink || !url || !link?.helcimInvoiceId) throw new Error('Reopen Email to check the old link.');
     const revision = link.revision || 1;
     const useRequest = h.helcim.canPaymentRequest === true;
-    const out = await h.helcim.payLink({ ...(useRequest ? { paymentRequest: true } : {}), number: live.number, txnId: live.txnId, total: live.balance, paymentOptions,
-      name: s(live.name).slice(0, 120), company: s(live.company).slice(0, 120),
+    const out = await h.helcim.payLink({ ...requestDetails(live, useRequest), number: live.number, txnId: live.txnId, total: live.balance, paymentOptions,
       linkAction: { kind: 'replace', id: link.helcimInvoiceId, revision, ...(link.paymentRequest ? { fromRequest: true } : {}), ...(confirmId ? { confirmId } : {}),
         ...(cancelOld === true && !confirmId && h.helcim.canCancelAndReplace === true ? { cancelOld: true, url } : {}) } });
     if (!useRequest && out?.confirmId) return { confirmId: out.confirmId, number: out.number };
