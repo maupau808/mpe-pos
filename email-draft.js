@@ -132,7 +132,7 @@ function buildEmailBody(order, title, number, dateStr, signature = '') {
   // Invoices only (History passes order.payLink): the Helcim pay page, bank transfer first.
   const payLink = kind === 'invoice' ? String(order.payLink || '').trim() : '';
   const pay = helcimPayLines(payLink, order.payOptions || req?.pay_options);
-  return buildTypedEmail([greeting, mini, pay].filter(Boolean).join('\n\n'), signature);
+  return buildTypedEmail([greeting, pay, mini].filter(Boolean).join('\n\n'), signature, { payLink });
 }
 function _signatureHtml(signature) {
   // One blank line before the signature (Trevor, 2026-11-07): the 1em top margin merges with the last paragraph's bottom margin.
@@ -155,9 +155,20 @@ function _signatureBlockHtml(block) {
 // email window's edited signature box (signatureBlockStart, then whatever was typed there).
 function buildTypedEmail(message, signature = '', opts = {}) {
   const esc = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  // Only the active checkout supplied by POS gets a hyperlink. The editable
+  // message and the plain-text MIME alternative keep the full URL.
+  const url = opts.payLink;
+  const canLink = typeof url === 'string' && /^https:\/\/[^\s<>"'\\]+$/i.test(url);
+  function lineHtml(line) {
+    if (!canLink || !line.includes(url)) return esc(line);
+    const link = label => `<a href="${esc(url)}" style="color:#145b39;font-weight:700;text-decoration:underline">${esc(label)}</a>`;
+    if (line.trim() === 'Pay online: ' + url) return link('Pay online');
+    // Keep the cashier's custom wording. Never link an edited or partial URL.
+    return line.split(/(\s+)/).map(word => word === url ? link(url) : esc(word)).join('');
+  }
   const paras = String(message || '').replace(/\r/g, '').trim().split(/\n{2,}/).filter(Boolean);
   const html = `<div dir="ltr" style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#111">` +
-    paras.map(p => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('') + (opts.block ? _signatureBlockHtml(signature) : _signatureHtml(signature)) + `</div>`;
+    paras.map(p => `<p>${p.split('\n').map(lineHtml).join('<br>')}</p>`).join('') + (opts.block ? _signatureBlockHtml(signature) : _signatureHtml(signature)) + `</div>`;
   const text = [String(message || '').trim(), _signatureText(signature)].filter(Boolean).join('\n\n');
   return { html, text };
 }

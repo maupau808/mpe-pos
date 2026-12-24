@@ -5,7 +5,7 @@
  *   opts: { key, heading, from, accountEmail, to, subject, message, signature, pages: [html], attachment, send: async fields => void }
  *   payLink (optional): { url, canAdd, add: async () => ({ url } | { error }), startMessage: url => message }. url set: shows the
  *     link + Copy. No url and canAdd: an "Add pay link" button above the attachment line; add() creates the link, then the message gets it
- *     (untouched message = startMessage(url); edited = the pay lines appended, worded by startMessage so email-draft.js stays the one source).
+ *     (untouched message = startMessage(url); edited = the pay lines after the greeting, worded by startMessage so email-draft.js stays the one source).
  *   With payLink.options, add(options) creates the link and setIncluded(on, options) rebuilds the draft and attachment.
  *   Both return { message, pages } with add also returning url. hostedOptions is the configured Helcim checkout.
  *   people (optional): [{ name, email }], the customer's people (report dde9e85d); two or more show as picks under To that add or take out that address.
@@ -101,6 +101,21 @@
     return '';
   }
 
+  // A note can precede the generated greeting. Keep it there. If the greeting
+  // itself was rewritten, put the payment paragraph after the first written line.
+  function withPayLines(text, block, template) {
+    const greeting = template.split('\n', 1)[0].trim();
+    const lines = text.split('\n');
+    let at = greeting ? lines.findIndex(line => line.trimEnd().endsWith(greeting)) : -1;
+    if (at < 0) at = lines.findIndex(line => line.trim());
+    if (at < 0) return block;
+    lines.splice(at + 1, 0, '', block, ...(lines[at + 1]?.trim() ? [''] : []));
+    return lines.join('\n');
+  }
+  function withoutPayLines(text, block, url) {
+    const full = '\n\n' + block;
+    return text.replace(text.includes(full) ? full : block, '').replaceAll(url, '').trimEnd();
+  }
   function open(opts) {
     const aliases = opts.aliases || [], pick = aliases.length > 1, people = opts.people || [];
     const aliasOf = email => aliases.find(a => String(a.email).toLowerCase() === String(email || '').toLowerCase());
@@ -148,13 +163,23 @@
     // A saved draft keeps its From (an older one has none: Gmail's default, whose signature it holds).
     const setFrom = email => { cur = email; if (fromSel) fromSel.value = email; };
     const fill = v => { names.forEach(n => { field(n).value = v[n] || ''; }); if (pick) { const a = aliasOf(v.from || opts.from); if (a) setFrom(a.email); } if (sigEl) sigEl.innerHTML = typeof v.signature === 'string' ? v.signature : start.signature; };
-    const mailOf = v => root.buildTypedEmail(v.message, sigEl ? v.signature : '', { block: true });
+    const pl = opts.payLink, payEl = $('[data-pay]');
+    let activeUrl = pl?.url || '';
+    const mailOf = v => root.buildTypedEmail(v.message, sigEl ? v.signature : '', { block: true, payLink: activeUrl });
     $('[data-fill]').addEventListener('mousedown', e => { e.preventDefault(); (sigEl || field('message')).focus(); });   // the empty space under it types at the end
     if (sigEl) {   // paste and drop come in as plain text, so only the signature's own formatting is ever in it
       sigEl.addEventListener('paste', e => { e.preventDefault(); doc.execCommand('insertText', false, (e.clipboardData && e.clipboardData.getData('text/plain')) || ''); });
       sigEl.addEventListener('drop', e => e.preventDefault());
     }
     fill(saved || start);
+    // Move only a complete POS payment paragraph from an older saved draft.
+    // Leave custom instructions, excluded links and stale-link warnings intact.
+    if (saved && activeUrl && saved.paymentIncluded !== false && (!saved.paymentUrl || saved.paymentUrl === activeUrl)) {
+      const message = field('message'), block = root.helcimPayLines(activeUrl, pl.options);
+      if (message.value.includes(block) && message.value.split(activeUrl).length === 2) {
+        message.value = withPayLines(withoutPayLines(message.value, block, activeUrl), block, start.message);
+      }
+    }
     if (fromSel) fromSel.addEventListener('change', () => {
       setFrom(fromSel.value);
       try { store().setItem(FROM_KEY, cur); } catch (_) { /* blocked storage */ }
@@ -196,14 +221,13 @@
     }
     preview();
     // Both screens use the same payment controls. Older History hosts offer just the plain link row.
-    const pl = opts.payLink, payEl = $('[data-pay]');
     function payRow(url) {
       payEl.innerHTML = url ? `<span>Pay link</span><span class="u" title="${esc(url)}">${esc(url)}</span><button type="button" class="btn" data-a="copylink">Copy</button>`
         : '<span class="u">Lets the customer pay online. Adds the link and the card fee note to the message.</span><button type="button" class="btn addlink" data-a="addlink">Add pay link</button>';
     }
     // The app supplies the confirmed hosted methods. Never offer a link with a different checkout.
     const methods = pl?.options && { ...pl.options };
-    let activeUrl = pl?.url || '', included = !!activeUrl || (saved?.paymentIncluded ?? !!pl?.autoInclude);
+    let included = !!activeUrl || (saved?.paymentIncluded ?? !!pl?.autoInclude);
     // Never carry an old invoice link across an edit, a disabled integration or a new payment request.
     const savedUrl = saved?.paymentUrl;
     let revision = pl?.revision || 1, replacing = null, pending = null;
@@ -219,7 +243,7 @@
       priorText = message.value;
       message.readOnly = true;
       const old = root.helcimPayLines(activeUrl, replacing);
-      message.value = priorText.replace(old, '').replaceAll(activeUrl, '').trimEnd();
+      message.value = withoutPayLines(priorText, old, activeUrl);
       preview();
     }
     function restoreLink() {
@@ -279,10 +303,10 @@
     function updatePayment(out, show) {
       const here = field('message').value;
       const block = root.helcimPayLines(activeUrl, methods);
-      const next = out.message || (show ? start.message + '\n\n' + block : start.message.replace(block, '').trimEnd());
+      const next = out.message || (show ? withPayLines(start.message, block, start.message) : withoutPayLines(start.message, block, activeUrl));
       if (here === start.message) field('message').value = next;
-      else if (!show) field('message').value = here.replace(block, '').replaceAll(activeUrl, '').trimEnd();
-      else if (!here.includes(activeUrl)) field('message').value = here.trimEnd() + '\n\n' + block;
+      else if (!show) field('message').value = withoutPayLines(here, block, activeUrl);
+      else if (!here.includes(activeUrl)) field('message').value = withPayLines(here, block, start.message);
       start.message = next;
       if (out.pages) pages.forEach((f, i) => { if (out.pages[i]) f.srcdoc = out.pages[i]; });
       included = show;
@@ -306,7 +330,7 @@
           if (here.includes(oldBlock)) message.value = here.replace(oldBlock, () => freshBlock).replaceAll(activeUrl, out.url);
           else {
             // Keep unrelated edits. Never guess which manually edited payment terms are still correct.
-            message.value = here.replaceAll(activeUrl, '').trimEnd() + '\n\n' + freshBlock;
+            message.value = withPayLines(here.replaceAll(activeUrl, '').trimEnd(), freshBlock, start.message);
             err('Review your edited payment instructions before sending.');
           }
         }
@@ -385,11 +409,12 @@
         return;
       }
       if (!out || !out.url) { btn.disabled = false; btn.textContent = 'Add pay link'; return err(`The pay link was not added. ${(out && out.error) || ''} Nothing changed.`.replace(/\s+/g, ' ')); }
+      activeUrl = out.url;
       const untouched = field('message').value === start.message;
       if (pl.startMessage) {
         const next = String(pl.startMessage(out.url)), here = field('message').value;
         start.message = next;
-        field('message').value = untouched ? next : here.replace(/\s+$/, '') + '\n\n' + payLines(out.url);
+        field('message').value = untouched ? next : withPayLines(here, payLines(out.url), next);
         if (untouched) clean = JSON.stringify(values());
       }
       if (out.pages) pages.forEach((f, i) => { if (out.pages[i]) f.srcdoc = out.pages[i]; }); // the attachment now offers the link

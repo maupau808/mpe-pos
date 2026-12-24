@@ -337,23 +337,23 @@ body.dragging{cursor:col-resize;user-select:none}
 /* The scan opens a full register above this view. Keep the list out of sight while it loads. */
 body.paper-opening::after{content:"Opening document…";position:fixed;inset:0;display:grid;place-items:center;background:#fff;color:#294337;font-weight:600;z-index:1000}
 </style>
-<script src="ledger-data.js?v=2026.12.23.4"></script>
+<script src="ledger-data.js?v=2026.12.23.5"></script>
 <script src="shop-settings.js"></script>
 <!-- document-renderer.js is a byte-for-byte copy of POSDesktop/src/document-renderer.js (test_document_renderer_copy.cjs). -->
 <script>var module = { exports: {} };</script>
-<script src="document-renderer.js?v=2026.12.23.4"></script>
+<script src="document-renderer.js?v=2026.12.23.5"></script>
 <script>window.MPEDocumentRenderer = module.exports; module = undefined;</script>
 <script>
 // ?fixture=1 runs standalone on fake data; otherwise the real host (the app's Ledger tab or the website's register).
-if (new URLSearchParams(location.search).has('fixture')) document.write('<script src="ledger-host.js?v=2026.12.23.4"><\/script><script src="ledger-host-fixture.js"><\/script>'); // the kit only (no MPE_LEDGER_PAGE): the fixture's Review QR store uses its createRowStore
+if (new URLSearchParams(location.search).has('fixture')) document.write('<script src="ledger-host.js?v=2026.12.23.5"><\/script><script src="ledger-host-fixture.js"><\/script>'); // the kit only (no MPE_LEDGER_PAGE): the fixture's Review QR store uses its createRowStore
 else {
   window.MPE_LEDGER_PAGE = true;
   document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"><\/script>'
     + '<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"><\/script>'
-    + '<script src="ledger-host.js?v=2026.12.23.4"><\/script>');
+    + '<script src="ledger-host.js?v=2026.12.23.5"><\/script>');
 }
 </script>
-<script src="email-draft.js"></script><script src="email-window.js?v=2026.12.23.4"></script>
+<script src="email-draft.js?v=2026.12.23.5"></script><script src="email-window.js?v=2026.12.23.5"></script>
 <script>/* The report tool lives on the Mac's Tools server (localhost:8765): the counter PCs have none, so they never ask for it. Ctrl+. also loads it if the server was restarting as the page opened. */
 (()=>{if(window.mpeDesktop&&!/Mac/.test(navigator.platform))return;const load=cb=>{const t=document.createElement('script');t.src='http://localhost:8765/bug-report.js';if(cb)t.onload=cb;document.head.appendChild(t);};load();
 addEventListener('keydown',e=>{if(e.key!=='.'||!e.ctrlKey||e.metaKey||e.altKey||window.__mpeBugReport)return;load(()=>window.__mpeBugReport&&window.__mpeBugReport.open());},true);})();</script>
@@ -428,5 +428,5 @@ addEventListener('keydown',e=>{if(e.key!=='.'||!e.ctrlKey||e.metaKey||e.altKey||
   <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px"><button class="btn quiet" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="give">Give credit</button></div>
 </form></dialog>
 <script src="option-swipe.js?v=2026.12.18.5"></script>
-<script src="ledger.js?v=2026.12.23.4"></script>
+<script src="ledger.js?v=2026.12.23.5"></script>
 </body></html>

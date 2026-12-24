@@ -55,7 +55,8 @@ if (process.versions.electron) {
     const base = { key: 'k1', heading: 'Email invoice L21001', from: 'info@mauipowerequipment.com', accountEmail: 'info@mauipowerequipment.com', to: 'kai@example.test', subject: 'Invoice L21001',
       signature: '', pages: [], attachment: 'Invoice-L21001.pdf', send: async () => {} };
     const START = 'Aloha Kai,\\n\\nYour invoice L21001 is attached.\\n\\nTotal: $100.00';
-    const startMessage = url => START + (url ? '\\n\\nPay online: ' + url + '\\nBank transfer has no card fee, and card payments carry a surcharge.' : '');
+    const withPay = block => START.replace('Aloha Kai,', 'Aloha Kai,\\n\\n' + block);
+    const startMessage = url => url ? withPay(helcimPayLines(url)) : START;
     const URL1 = 'https://pay.example.test/abc';
     const shot = async name => { if (window.__shot) await window.__shot(name); };
     const run = async (extra, drive) => {
@@ -80,15 +81,15 @@ if (process.versions.electron) {
       ok('busy text while adding', btn() && btn().textContent.includes('Adding') && btn().disabled);
       await sleep(150);
       ok('add called once', calls === 1); ok('untouched message rebuilt with link', msg() === startMessage(URL1)); ok('link + Copy shown, button gone', q('[data-pay] .u').textContent === URL1 && q('[data-a="copylink"]') && !btn());
-      ok('preview updated', q('.body').srcdoc.includes('Pay online:'));
+      ok('preview has an active payment hyperlink', q('.body').contentDocument.querySelector('a')?.href === URL1);
       await shot('added');
     });
     // edited message keeps their text and gets the lines
     await run({ payLink: { url: '', canAdd: true, add: async () => ({ url: URL1 }), startMessage } }, async ({ q, btn, msg }) => {
       const t = q('[name="message"]'); t.value = START + '\\n\\nMy own note.'; t.dispatchEvent(new Event('input', { bubbles: true }));
       btn().click(); await sleep(50);
-      ok('edited: their text kept', msg().startsWith(START + '\\n\\nMy own note.'));
-      ok('edited: pay lines appended', msg() === START + '\\n\\nMy own note.\\n\\nPay online: ' + URL1 + '\\nBank transfer has no card fee, and card payments carry a surcharge.');
+      ok('edited: their text kept', msg().endsWith('\\n\\nMy own note.'));
+      ok('edited: link follows greeting before summary', msg() === startMessage(URL1) + '\\n\\nMy own note.');
     });
     // error: plain text, nothing changes, button back
     await run({ payLink: { url: '', canAdd: true, add: async () => ({ error: 'Helcim said no.' }), startMessage } }, async ({ q, btn, msg }) => {
@@ -99,10 +100,42 @@ if (process.versions.electron) {
     });
     await run({ payLink: { url: '', canAdd: true, add: async () => { throw new Error('boom'); }, startMessage } }, async ({ q, btn, msg }) => { btn().click(); await sleep(50); ok('throw: shown, message unchanged', q('.err[role="alert"]').textContent.includes('boom') && msg() === START); });
     const both = { ach: true, card: true, feeSaver: false };
-    const linked = options => START + '\\n\\n' + helcimPayLines(URL1, options);
+    const linked = options => withPay(helcimPayLines(URL1, options));
     const paySettings = { options: both, hostedOptions: both, canAdd: true, autoInclude: true,
       add: async options => ({ url: URL1, message: linked(options), pages: ['fee page'] }),
       setIncluded: async (on, options) => ({ message: on ? linked(options) : START, pages: [on ? 'fee page' : 'plain page'] }) };
+    // Simulate delivery only to a local callback, then decode the actual MIME parts.
+    {
+      localStorage.clear();
+      const url = 'https://test.myhelcim.com/order/?token=sample&x=1';
+      const note = 'I can deliver tomorrow.\\n\\n';
+      const old = note + START + '\\n\\n' + helcimPayLines(url,both);
+      localStorage.setItem(MPEEmailWindow.PREFIX + base.key, JSON.stringify({
+        ...base, message: old, paymentIncluded:true, paymentUrl:url, savedAt:Date.now()
+      }));
+      let captured;
+      const pending = MPEEmailWindow.open({ ...base, message: withPay(helcimPayLines(url,both)),
+        payLink: { ...paySettings, url }, send: async v => { captured = v; } });
+      await sleep(60);
+      const d = document.querySelector('dialog.mew');
+      const preview = d.querySelector('.body').contentDocument;
+      const a = preview.querySelector('a');
+      ok('saved draft: clickable payment link directly below greeting', a?.getAttribute('href') === url &&
+        a.textContent === 'Pay online' && a.parentNode.previousElementSibling.textContent === 'Aloha Kai,' &&
+        a.parentNode.nextElementSibling.textContent.startsWith('Your invoice'));
+      d.querySelector('[data-a=send]').click();
+      await pending;
+      const raw = _buildEmailMime(captured.to,captured.subject,captured.text,'test.pdf','QUJD',captured.html);
+      const parts = raw.split('Content-Transfer-Encoding: base64\\r\\n\\r\\n').slice(1,3).map(x=>atob(x.split('\\r\\n--')[0]));
+      ok('plain MIME keeps note and full URL in position', parts[0] === note + withPay(helcimPayLines(url,both)));
+      const delivered = new DOMParser().parseFromString(parts[1],'text/html');
+      ok('HTML MIME has one exact link before summary', delivered.querySelectorAll('a').length === 1 &&
+        delivered.querySelector('a').href === url && delivered.querySelector('p:nth-child(3) a')?.textContent === 'Pay online');
+      const typed = buildTypedEmail('My link ' + url + '\\n<em>unsafe</em>', '', {payLink:url});
+      ok('custom payment wording keeps link, unrelated markup stays escaped', typed.html.includes('<a href=') && typed.html.includes('&lt;em&gt;'));
+      ok('only exact active HTTPS link is clickable', !buildTypedEmail('Pay online: '+url+'xyz','',{payLink:url}).html.includes('<a ') &&
+        !buildTypedEmail('Pay online: javascript:alert(1)','',{payLink:'javascript:alert(1)'}).html.includes('<a '));
+    }
     // Saved with no URL, then the verified link appears on the invoice.
     for (const include of [true, false]) {
       localStorage.clear();
@@ -114,7 +147,7 @@ if (process.versions.electron) {
       await sleep(50);
       const d = document.querySelector('dialog.mew'), msg = d.querySelector('[name="message"]').value;
       ok('link recovered after saving a draft preserves the note and choice ' + include,
-        msg.startsWith(typed) && msg.split(URL1).length === (include ? 2 : 1) &&
+        msg === (include ? 'Delivery note. ' + linked(both) : typed) && msg.split(URL1).length === (include ? 2 : 1) &&
         d.querySelector('[data-method="include"]').checked === include);
       d.querySelector('[data-a="close"]').click();
       await pending;
@@ -131,12 +164,12 @@ if (process.versions.electron) {
       q('[name="message"]').value += ' My note.';
       await shot('methods');
       btn().click(); await sleep(30);
-      ok('selected fee and custom message', msg().includes('surcharge') && msg().includes('My note.') && msg().includes(URL1));
+      ok('selected fee and custom message', msg() === linked({ ...both, feeSaver: true })+' My note.');
       ok('stored methods locked', pick('card').disabled && pick('feeSaver').disabled);
       pick('include').click(); await sleep(30);
       ok('without link keeps edit and plain PDF', msg() === START + ' My note.' && q('.page').srcdoc === 'plain page');
       pick('include').click(); await sleep(30);
-      ok('with link restores wording and PDF', msg().includes('surcharge') && q('.page').srcdoc === 'fee page' && msg().split(URL1).length === 2);
+      ok('with link restores wording, placement and PDF', msg() === linked({ ...both, feeSaver: true })+' My note.' && q('.page').srcdoc === 'fee page');
     });
     for (const ach of [true, false]) {
       const options = { ach, card: !ach, feeSaver: false };
