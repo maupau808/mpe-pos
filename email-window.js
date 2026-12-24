@@ -171,17 +171,18 @@
       sigEl.addEventListener('paste', e => { e.preventDefault(); doc.execCommand('insertText', false, (e.clipboardData && e.clipboardData.getData('text/plain')) || ''); });
       sigEl.addEventListener('drop', e => e.preventDefault());
     }
+    // Strip only the old automatic paragraph. Keep the cashier's own instructions.
+    if (typeof saved?.message === 'string') {
+      const retired = "PAYING WITH DEBIT? Please reply to this email first. I'll turn off Fee Saver and let you know when to pay.";
+      saved.message = saved.message.split('\n\n').filter(p => p !== retired).join('\n\n');
+    }
     fill(saved || start);
     // Move only a complete POS payment paragraph from an older saved draft.
     // Leave custom instructions, excluded links and stale-link warnings intact.
     if (saved && activeUrl && saved.paymentIncluded !== false && (!saved.paymentUrl || saved.paymentUrl === activeUrl)) {
       const message = field('message'), block = root.helcimPayLines(activeUrl, pl.options);
-      // Before the debit notice, a Fee Saver draft ended its payment block after the fee terms.
-      // Upgrade only that exact generated text. Keep the cashier's own paragraphs.
-      const [terms, notice] = block.split('\n\n');
-      const old = notice && !message.value.includes(notice) ? terms : block;
-      if (message.value.includes(old) && message.value.split(activeUrl).length === 2) {
-        message.value = withPayLines(withoutPayLines(message.value, old, activeUrl), block, start.message);
+      if (message.value.includes(block) && message.value.split(activeUrl).length === 2) {
+        message.value = withPayLines(withoutPayLines(message.value, block, activeUrl), block, start.message);
       }
     }
     if (fromSel) fromSel.addEventListener('change', () => {

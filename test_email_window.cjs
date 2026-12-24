@@ -136,12 +136,13 @@ if (process.versions.electron) {
       ok('only exact active HTTPS link is clickable', !buildTypedEmail('Pay online: '+url+'xyz','',{payLink:url}).html.includes('<a ') &&
         !buildTypedEmail('Pay online: javascript:alert(1)','',{payLink:'javascript:alert(1)'}).html.includes('<a '));
     }
-    // The original Fee Saver paragraph in a saved invoice predates the debit notice.
+    // Reopen a draft that still contains the old automatic debit paragraph.
     {
       localStorage.clear();
       const fees = { ...both, feeSaver:true };
       const oldBlock = 'Pay online: '+URL1+'\\nBank transfers are free. Credit card payments incur a surcharge shown before you confirm payment.';
-      const edited = 'My delivery note.\\n\\n' + withPay(oldBlock);
+      const retired = "PAYING WITH DEBIT? Please reply to this email first. I'll turn off Fee Saver and let you know when to pay.";
+      const edited = 'My delivery note.\\n\\n' + withPay(oldBlock + '\\n\\n' + retired);
       localStorage.setItem(MPEEmailWindow.PREFIX + base.key, JSON.stringify({
         ...base, message:edited, paymentIncluded:true, paymentUrl:URL1, savedAt:Date.now()
       }));
@@ -150,17 +151,17 @@ if (process.versions.electron) {
         send:async v=>{captured=v;} });
       await sleep(70);
       const d = document.querySelector('dialog.mew'), preview = d.querySelector('.body').contentDocument;
-      ok('older Fee Saver draft keeps note and upgrades once',d.querySelector('[name=message]').value === 'My delivery note.\\n\\n'+linked(fees) &&
-         preview.querySelectorAll('strong').length === 1 && preview.querySelector('strong').textContent === 'PAYING WITH DEBIT?');
+      ok('older Fee Saver draft keeps custom note and removes debit notice',d.querySelector('[name=message]').value === 'My delivery note.\\n\\n'+linked(fees) &&
+         !preview.body.textContent.includes('PAYING WITH DEBIT?'));
       d.querySelector('[data-a=send]').click();
       await pending;
       const raw = _buildEmailMime(captured.to,captured.subject,captured.text,'test.pdf','QUJD',captured.html);
       const [plain,html] = raw.split('Content-Transfer-Encoding: base64\\r\\n\\r\\n').slice(1,3).map(x=>atob(x.split('\\r\\n--')[0]));
       const sent = new DOMParser().parseFromString(html,'text/html');
-      const notice = sent.querySelector('strong')?.parentNode;
-      ok('Fee Saver notice in both MIME parts between link and invoice', plain.includes('PAYING WITH DEBIT? Please reply to this email first.') &&
-        plain.includes("I'll turn off Fee Saver") && plain.split('PAYING WITH DEBIT?').length===2 &&
-        notice?.previousElementSibling.querySelector('a')?.href === URL1 && notice.nextElementSibling.textContent.startsWith('Your invoice'));
+      const anchor = sent.querySelector('a');
+      ok('Fee Saver terms and link without debit notice in both MIME parts', plain.includes('Credit card payments incur') &&
+        sent.body.textContent.includes('Credit card payments incur') && !/PAYING WITH DEBIT|turn off Fee Saver/.test(plain+html) &&
+        anchor?.href === URL1 && anchor.parentNode.nextElementSibling.textContent.startsWith('Your invoice'));
       ok('no notice on fee-free, unknown or omitted links', [both,undefined,{ach:true,card:false,feeSaver:false},{ach:false,card:true,feeSaver:false}]
         .every(options=>!helcimPayLines(URL1,options).includes('DEBIT')) && !helcimPayLines('',fees));
     }
@@ -192,7 +193,7 @@ if (process.versions.electron) {
       q('[name="message"]').value += ' My note.';
       await shot('methods');
       btn().click(); await sleep(30);
-      ok('selected fee and custom message', msg() === linked({ ...both, feeSaver: true })+' My note.' && msg().includes('PAYING WITH DEBIT?'));
+      ok('selected fee and custom message', msg() === linked({ ...both, feeSaver: true })+' My note.' && !msg().includes('PAYING WITH DEBIT?'));
       ok('stored methods locked', pick('card').disabled && pick('feeSaver').disabled);
       pick('include').click(); await sleep(30);
       ok('without link keeps edit and plain PDF', msg() === START + ' My note.' && q('.page').srcdoc === 'plain page');

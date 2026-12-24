@@ -88,9 +88,6 @@ async function _emailIdentity(token) {
   return { email: sender.sendAsEmail, accountEmail: aliases.find(alias => alias.isPrimary)?.sendAsEmail || sender.sendAsEmail, signature: sender.signature || '', aliases: _sendAsList(aliases) };
 }
 
-const DEBIT_HEADING = 'PAYING WITH DEBIT?';
-const DEBIT_NOTICE = DEBIT_HEADING + " Please reply to this email first. I'll turn off Fee Saver and let you know when to pay.";
-
 function helcimPayLines(url, options) {
   if (!url) return '';
   const note = !options ? 'Bank transfer has no card fee, and card payments carry a surcharge.'
@@ -99,8 +96,7 @@ function helcimPayLines(url, options) {
       : 'Pay by bank transfer or credit card at no additional cost.')
     : options.card ? 'Pay by credit card at no additional cost.'
     : 'Pay by bank transfer (ACH) at no additional cost.';
-  const debit = options?.card && options.ach && options.feeSaver === true ? '\n\n' + DEBIT_NOTICE : '';
-  return `Pay online: ${url}\n${note}${debit}`;
+  return `Pay online: ${url}\n${note}`;
 }
 // The email window's starting message (Trevor, report b1ff05ce, 2026-12-07): a short greeting, then a mini invoice with the numbers the
 // attached PDF shows, taken from the document request the PDF is made from (order.request: lines, totals, payments). Plain text, one
@@ -164,7 +160,6 @@ function buildTypedEmail(message, signature = '', opts = {}) {
   const url = opts.payLink;
   const canLink = typeof url === 'string' && /^https:\/\/[^\s<>"'\\]+$/i.test(url);
   function lineHtml(line) {
-    if (canLink && line === DEBIT_NOTICE) return '<strong>' + DEBIT_HEADING + '</strong>' + esc(line.slice(DEBIT_HEADING.length));
     if (!canLink || !line.includes(url)) return esc(line);
     const link = label => `<a href="${esc(url)}" style="color:#145b39;font-weight:700;text-decoration:underline">${esc(label)}</a>`;
     if (line.trim() === 'Pay online: ' + url) return link('Pay online');
