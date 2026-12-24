@@ -176,8 +176,12 @@
     // Leave custom instructions, excluded links and stale-link warnings intact.
     if (saved && activeUrl && saved.paymentIncluded !== false && (!saved.paymentUrl || saved.paymentUrl === activeUrl)) {
       const message = field('message'), block = root.helcimPayLines(activeUrl, pl.options);
-      if (message.value.includes(block) && message.value.split(activeUrl).length === 2) {
-        message.value = withPayLines(withoutPayLines(message.value, block, activeUrl), block, start.message);
+      // Before the debit notice, a Fee Saver draft ended its payment block after the fee terms.
+      // Upgrade only that exact generated text. Keep the cashier's own paragraphs.
+      const [terms, notice] = block.split('\n\n');
+      const old = notice && !message.value.includes(notice) ? terms : block;
+      if (message.value.includes(old) && message.value.split(activeUrl).length === 2) {
+        message.value = withPayLines(withoutPayLines(message.value, old, activeUrl), block, start.message);
       }
     }
     if (fromSel) fromSel.addEventListener('change', () => {
