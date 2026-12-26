@@ -1,7 +1,7 @@
 // Battery sets are a price on the existing physical lines. Keep each
 // serial with the part that was actually scanned, even in mixed sets.
 window.MPEBatteryCart = (() => {
-  const { recipes, toolRecipes, solve } = window.MPEBatterySets;
+  const { recipes, toolRecipes, solve, shop, bundleCents } = window.MPEBatterySets;
   const tools = new Map(toolRecipes.map(r => [r.tool, r]));
   const kits = new Map(recipes.map(r => [r.set, r]));
   const cartons = new Map(recipes.map(r => [MPEPartNumber.looseKey(r.set),r]));
@@ -14,7 +14,8 @@ window.MPEBatteryCart = (() => {
   const chargers = new Set(recipes.map(r => r.charger));
   const batteries = new Set(recipes.map(r => r.battery));
   const ap = new Set(['48504006586', '48504006591']);
-  for (const pn of ap) batteries.add(pn);
+  const bundleBatteries = new Set([...ap,'48504006571']);
+  for (const pn of bundleBatteries) batteries.add(pn);
   const byId = id => document.getElementById(id);
   const cents = n => Math.round(Number(n) * 100);
   const serials = i => Array.from(tbody.querySelectorAll('tr[data-sn-for="' + i + '"] .sn-input'), x => x.value.trim());
@@ -43,7 +44,8 @@ window.MPEBatteryCart = (() => {
     return cents(bulkPriceTotal(n, price(pn) / 100, activeSaleForPart(p)));
   }
   function valid(r) {
-    return r && [r.addOn ? r.set : r.tool,r.addOn || r.set,r.battery,r.charger,r.attachment].filter(Boolean).every(pn => price(pn) != null);
+    if (r?.shop) return price(r.charger) != null && [...bundleBatteries].some(pn => price(pn) != null);
+    return r && [r.tool,r.set,r.battery,r.charger,r.attachment].filter(Boolean).every(pn => price(pn) != null);
   }
   const component = pn => batteries.has(pn) || chargers.has(pn) || attachments.has(pn);
   const charger = p => /^stihl$/i.test(p?.make) &&
@@ -213,7 +215,7 @@ window.MPEBatteryCart = (() => {
       if (desc.textContent === s.label) desc.textContent = s.desc;
     }
   }
-  function write(row, amount, label, included = false) {
+  function write(row, amount, label, included = false, pairBase = null) {
     const {i,el,s,qty} = row;
     const input = el.querySelector('.price-edit');
     if (!input) return;
@@ -222,16 +224,16 @@ window.MPEBatteryCart = (() => {
       s.desc = desc.textContent.trim().replace(/^↳\s*/, '').replace(/ · (Set|AL 101 special)$/, '');
     }
     s.included = included;
-    s.label = included ? ' ↳ ' + s.desc : label ? s.desc + ' · ' + label : s.desc;
+    s.label = included ? ' ↳ ' + (label || s.desc) : label ? s.desc + ' · ' + label : s.desc;
     input.readOnly = included;
     byId('sub-' + i).readOnly = included;
     if (desc.textContent !== s.label) desc.textContent = s.label;
     const tr = el.closest('tr');
     tr.classList.toggle('set-child', included);
     if (s.override) { updateSubtotal(i); return; }
-    const base = Number(s.price);
+    const base = pairBase ?? Number(s.price);
     const each = amount == null ? base : amount / 100 / qty;
-    const off = !included && !label && amount != null && each < base ? base - each : 0;
+    const off = (pairBase != null || !included && !label) && amount != null && each < base ? (cents(base) - cents(each)) / 100 : 0;
     const orig = amount == null ? s.original : off ? base : undefined;
     const discount = amount == null ? s.discount : off || undefined;
     if (orig == null) delete el.dataset.originalEa; else el.dataset.originalEa = orig;
@@ -252,7 +254,8 @@ window.MPEBatteryCart = (() => {
   function matchingParts(lines, r) {
     return lines.filter(({s}) => !s.virtual && !s.manual && !s.special &&
       (s.pn === r.battery || (ap.has(r.battery) && ap.has(s.pn)) ||
-       s.pn === r.charger || s.pn === r.attachment))
+       s.pn === r.charger || s.pn === r.attachment ||
+       (shop.has(r.tool) && (bundleBatteries.has(s.pn) || s.pn === specialCharger))))
       .map(({s,qty}) => s.id + '/' + qty).join(',');
   }
   const assigned = new Map();
@@ -310,7 +313,8 @@ window.MPEBatteryCart = (() => {
         continue;
       }
       if (s.special) { specials.push(row); continue; }
-      const recipe = tools.get(s.pn);
+      let recipe = tools.get(s.pn);
+      if (recipe && !valid(recipe)) recipe = shop.get(s.pn) || recipe;
       if (recipe && !valid(recipe)) {
         if (s.output != null) write(row,null,'');
         continue;
@@ -403,10 +407,10 @@ window.MPEBatteryCart = (() => {
     // Canonical row order drives the register, History, and both print layouts.
     // A scan number stays attached to its input when moved with its serial row.
     const children = new Map();
-    function include(parent,row) {
+    function include(parent,row,amount=0,label='',pairBase=null) {
       if (!children.has(parent)) children.set(parent,new Set());
       children.get(parent).add(row.i);
-      write(row,0,'',true);
+      write(row,amount,label,true,pairBase);
     }
     for (const row of specials) {
       write(row,price(specialPN) * row.qty,'AL 101 special');
@@ -419,6 +423,16 @@ window.MPEBatteryCart = (() => {
       assigned.set(group.tool,group);
       parent.s.previous ||= [];
       parent.s.previous[slot] = group.batteries.map(id => index.get(id).row.s.pn);
+      if (r.shop) {
+        const cell = group.batteries.length ? index.get(group.batteries[0]).row : expect(r.battery,group.tool);
+        const charger = group.charger ? index.get(group.charger).row : expect(r.charger,group.tool);
+        const regular = cents(cell.s.price) + cents(charger.s.price);
+        const charge = plan.prices[group.tool] - cents(parent.s.price);
+        const model = cell.s.desc.replace(/ battery$/i,'');
+        include(parent.i,cell,charge,model + ' + AL 101 bundle',regular/100);
+        include(parent.i,charger,0,'AL 101 charger included');
+        continue;
+      }
       for (const id of group.batteries) include(parent.i,index.get(id).row);
       for (let n=group.batteries.length;n<r.count;n++) include(parent.i,expect(r.battery,group.tool));
       include(parent.i,group.charger ? index.get(group.charger).row : expect(r.charger,group.tool));
@@ -441,10 +455,12 @@ window.MPEBatteryCart = (() => {
     }
     for (const [row,total] of sums) {
       row.s.grouped = children.has(row.i);
-      write(row,total,row.s.grouped ? 'Set' : '');
+      const bundle = assigned.get(row.s.id + '/0')?.recipe.shop;
+      write(row,bundle ? null : total,row.s.grouped ? 'Set' : '');
     }
     const resolved = new Set(plan.resolved || []);
-    questions = candidates.map(({unit:u,recipe:r,serial}) => {
+    // Shop-only offers need no decision until the matching components arrive.
+    questions = candidates.filter(({unit,recipe}) => !recipe.shop || assigned.has(unit.id) || unit.choice === 'separate').map(({unit:u,recipe:r,serial}) => {
       const group = assigned.get(u.id);
       const missing = group && _docType !== 'quote' &&
         (group.batteries.length < r.count || group.batteries.some(id => {
@@ -458,7 +474,7 @@ window.MPEBatteryCart = (() => {
       }
       return {id:u.id,name:r.name,serial,confirmation:group && !missing && _docType !== 'quote' ?
         (r.count === 1 ? 'Battery scanned' : 'Batteries scanned') : '',
-        unitPrice:u.price/100,setPrice:previews.get(u.pn),
+        unitPrice:u.price/100,setPrice:group?.recipe.shop ? (u.price + bundleCents)/100 : previews.get(u.pn),
         status:group ? 'set' : u.choice === 'no' || u.choice === 'separate' || resolved.has(u.id) ? 'unit' : 'pending',
         missing:missing ? 'Scan ' + battery + ' battery' : ''};
     });

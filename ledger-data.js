@@ -92,6 +92,15 @@
   // Keep identifiers in the sale and warranty record. Only the printed
   // product column is blank for an included line, on both initial and repeat prints.
   const includedLine = desc => s(desc).startsWith('↳ ');
+  // Both physical items stay on the sale. The indented priced bundle
+  // already names the charger, so print the pair once, including on reprints.
+  function documentItem(item, n, items) {
+    if (s(item.desc) !== '↳ AL 101 charger included' || Number(item.qty) !== 1 ||
+        Number(item.sub) !== 0 || Number(item.ea) !== 0 || (item.sn || item.serials || []).length) return true;
+    const pair = items[n-1];
+    return !(pair && Number(pair.qty) === 1 && Number(pair.sub) > 0 &&
+      /^↳ AP (?:300(?: S)?|30\.1) \+ AL 101 bundle$/i.test(s(pair.desc)));
+  }
   const documentProduct = (item, make = '') => includedLine(item.desc)
     ? {part_number:'', make:'', description:' ' + s(item.desc).replace(/^↳ STIHL /i, '↳ ')}
     : {part_number:item.pn, make, description:item.desc};
@@ -1267,6 +1276,6 @@
     const txn = (after[0].rows || []).find(row => s(row && row[0]).toUpperCase() === 'TXN');
     return !txn || cents(money(txn[12])) !== cents(r.total);
   }
-  return { documentPayments, payLinkBalanceMatches, canRequestPayLink, canReusePayLink, includedLine, documentProduct, CREDIT_LABELS, creditKey, resolveCredit, creditBalances, creditCap, undoCredit, autoCreditRow, creditUseRow, pendingCreditMoves, refundDue, editMoney, payLinkStale, missingInfo, emailedChangedSince, isPlaceholderBuyer, transactionRowsFingerprint, transactionRowsMatch, transactionBlockEnd, transactionRowsForOrder, noteKindOf, freeNotes, DATE_MIN, dateOk, NET_DAYS, SOON_DAYS, METHODS, PAYMENT_COLUMNS, parseTransactions, parsePayments, parseMarks, cancelledIds, buildMarkRow, orderNoteText, buildPaymentRow, helcimPaymentRows,
+  return { documentPayments, payLinkBalanceMatches, canRequestPayLink, canReusePayLink, includedLine, documentItem, documentProduct, CREDIT_LABELS, creditKey, resolveCredit, creditBalances, creditCap, undoCredit, autoCreditRow, creditUseRow, pendingCreditMoves, refundDue, editMoney, payLinkStale, missingInfo, emailedChangedSince, isPlaceholderBuyer, transactionRowsFingerprint, transactionRowsMatch, transactionBlockEnd, transactionRowsForOrder, noteKindOf, freeNotes, DATE_MIN, dateOk, NET_DAYS, SOON_DAYS, METHODS, PAYMENT_COLUMNS, parseTransactions, parsePayments, parseMarks, cancelledIds, buildMarkRow, orderNoteText, buildPaymentRow, helcimPaymentRows,
     buildVoidRow, beforeNote, undoRows, splitOrderDiscount, honoluluToday, factsFromRequest, documentPages, storeCreditNote, qboRecords, mergeQbo, qboEnteredThrough, qboWeek, qboMissing, COUNT_FROM, CUSTOMER_COLUMNS, MEMO_NONE, customerKey, customerPeople, namedPeople, personGone, PERSON_GONE, buildCustomerRow, parseCustomerRows, buildCustomers, livePayments, derive, filter, owedSummary, search, create };
 });
