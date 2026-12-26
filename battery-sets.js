@@ -59,7 +59,14 @@
   ].map(([tool, set, name, battery, charger, count = 1, attachment]) => ({
     tool, set, name, battery, count, charger, attachment, attachmentName:names[attachment], batteryName: names[battery], chargerName: names[charger]
   }));
-  const byTool = new Map(recipes.map(r => [r.tool, r]));
+  // Shop sets have no factory carton. Use the motor as the group ID and
+  // add the catalog special to its current price, including any tool sale.
+  const hedgeSets = ['HA042000053','HA042000053US'].map(tool => ({
+    tool, set:'HA042000053', name:'HLA 140 K', addOn:'PKGAP301AL101',
+    battery:AP300S, batteryName:names[AP300S], count:1, charger:AL101, chargerName:names[AL101]
+  }));
+  const toolRecipes = [...recipes, ...hedgeSets];
+  const byTool = new Map(toolRecipes.map(r => [r.tool, r]));
   const parts = Object.keys(names);
   const interchangeable = pn => pn === AP300S || pn === AP301;
   const family = pn => pn === AP301 ? AP300S : pn;
@@ -81,7 +88,8 @@
       const r = byTool.get(u.pn);
       if (!r) continue;
       toolCount++;
-      const setPrice = price(r.set);
+      const amount = price(r.addOn || r.set);
+      const setPrice = r.addOn && valid(amount) ? u.price + amount : amount;
       // Tool only dismisses the prompt. Only splitting an existing set opts out.
       if (u.choice === 'separate' || !valid(setPrice)) continue;
       tools.push({u, r, setPrice});
@@ -272,7 +280,7 @@
     return {groups, prices, total: sum(Object.values(prices)), resolved};
   }
 
-  const api = {recipes, solve};
+  const api = {recipes, toolRecipes, solve};
   if (typeof window !== 'undefined') window.MPEBatterySets = api;
   if (typeof module !== 'undefined') module.exports = api;
 })();

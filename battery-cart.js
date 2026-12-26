@@ -1,8 +1,8 @@
 // Battery sets are a price on the existing physical lines. Keep each
 // serial with the part that was actually scanned, even in mixed sets.
 window.MPEBatteryCart = (() => {
-  const { recipes, solve } = window.MPEBatterySets;
-  const tools = new Map(recipes.map(r => [r.tool, r]));
+  const { recipes, toolRecipes, solve } = window.MPEBatterySets;
+  const tools = new Map(toolRecipes.map(r => [r.tool, r]));
   const kits = new Map(recipes.map(r => [r.set, r]));
   const cartons = new Map(recipes.map(r => [MPEPartNumber.looseKey(r.set),r]));
   const kitFor = pn => kits.get(pn) || cartons.get(MPEPartNumber.looseKey(pn));
@@ -43,7 +43,7 @@ window.MPEBatteryCart = (() => {
     return cents(bulkPriceTotal(n, price(pn) / 100, activeSaleForPart(p)));
   }
   function valid(r) {
-    return r && [r.tool,r.set,r.battery,r.charger,r.attachment].filter(Boolean).every(pn => price(pn) != null);
+    return r && [r.addOn ? r.set : r.tool,r.addOn || r.set,r.battery,r.charger,r.attachment].filter(Boolean).every(pn => price(pn) != null);
   }
   const component = pn => batteries.has(pn) || chargers.has(pn) || attachments.has(pn);
   const charger = p => /^stihl$/i.test(p?.make) &&
