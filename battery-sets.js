@@ -66,7 +66,6 @@
     'BGA 160': ['BA090115901'],
     'BGA 200': ['BA010115901'],
     'BGA 250': ['BA060115901'],
-    'BGA 300': ['BA030115911'],
     'BGA 86': ['BA020115901'],
     'BRA 200': ['BA110115901'],
     'BRA 280': ['BA110115921'],
@@ -133,12 +132,15 @@
     'TSA 350': ['TA030116601US'],
     'TSA 500': ['TA010116601US'],
   };
-  const bundleCents = 22500;
+  // Only these two blowers require two exact AP 300 S batteries.
+  const dual = new Set(['BRA 500', 'BRA 600']);
   const shop = new Map();
   for (const [name, numbers] of Object.entries(apModels)) for (const tool of numbers) {
     const set = numbers.find(n => n + 'US' === tool) || tool;
+    const exactBattery = dual.has(name);
     shop.set(tool, {tool, name, set, shop:true, battery:AP300S, batteryName:names[AP300S],
-      charger:AL101, chargerName:names[AL101], count:1});
+      charger:AL101, chargerName:names[AL101], exactBattery,
+      count:exactBattery ? 2 : 1, bundleCents:exactBattery ? 40000 : 22500});
   }
   // A factory recipe is always the default for an explicit Set choice.
   const byTool = new Map(shop);
@@ -173,9 +175,12 @@
       if (deal && (!variants.length || u.choice !== 'yes')) {
         // The same AL 101 factory contents retain their catalog price.
         if (!variants.length || r.charger !== AL101)
-          variants.push({u, r:deal, setPrice:u.price + bundleCents});
-        if (u.choice !== 'yes') variants.push({u, r:{...deal,battery:AP300,batteryName:names[AP300]}, setPrice:u.price + bundleCents});
+          variants.push({u, r:deal, setPrice:u.price + deal.bundleCents});
+        if (!deal.exactBattery && u.choice !== 'yes') variants.push({u, r:{...deal,battery:AP300,batteryName:names[AP300]}, setPrice:u.price + deal.bundleCents});
       }
+      // A shop-only dual offer needs both actual cells, even after Change
+      // or recovery of a previously selected set. Never invent missing stock.
+      if (r.exactBattery && u.choice === 'yes') variants[0].u = {...u, choice:''};
       if (variants.length) tools.push({...variants[0], variants});
     }
 
@@ -184,7 +189,8 @@
     const scanned = Object.fromEntries(parts.map(pn => [pn, inventory[pn].length]));
     const manual = tools.filter(t => t.u.choice === 'yes');
     const automatic = tools.filter(t => t.u.choice !== 'yes');
-    const complete = r => free[family(r.battery)] >= r.count && free[r.charger] > 0 && (!r.attachment || free[r.attachment] > 0);
+    const complete = r => (!r.exactBattery || scanned[r.battery] >= r.count) &&
+      free[family(r.battery)] >= r.count && free[r.charger] > 0 && (!r.attachment || free[r.attachment] > 0);
     const available = t => t.variants.some(v => complete(v.r));
     for (const t of tools) if (t.u.choice === 'yes' || available(t)) resolved.push(t.u.id);
     function reserve(pn) {
@@ -206,7 +212,7 @@
     // delta is the cost of replacing bare tools, with loose items settled last.
     function batteryOptions({u, r}) {
       const options = [Array(r.count).fill(r.battery)];
-      if (interchangeable(r.battery)) {
+      if (!r.exactBattery && interchangeable(r.battery)) {
         const alternate = r.battery === AP300S ? AP301 : AP300S;
         options.push(Array(r.count).fill(alternate));
         if (r.count === 2) options.push([r.battery, alternate]);
@@ -368,7 +374,7 @@
     return {groups, prices, total: sum(Object.values(prices)), resolved};
   }
 
-  const api = {recipes, toolRecipes, solve, shop, bundleCents};
+  const api = {recipes, toolRecipes, solve, shop};
   if (typeof window !== 'undefined') window.MPEBatterySets = api;
   if (typeof module !== 'undefined') module.exports = api;
 })();

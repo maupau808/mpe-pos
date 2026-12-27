@@ -1,7 +1,7 @@
 // Battery sets are a price on the existing physical lines. Keep each
 // serial with the part that was actually scanned, even in mixed sets.
 window.MPEBatteryCart = (() => {
-  const { recipes, toolRecipes, solve, shop, bundleCents } = window.MPEBatterySets;
+  const { recipes, toolRecipes, solve, shop } = window.MPEBatterySets;
   const tools = new Map(toolRecipes.map(r => [r.tool, r]));
   const kits = new Map(recipes.map(r => [r.set, r]));
   const cartons = new Map(recipes.map(r => [MPEPartNumber.looseKey(r.set),r]));
@@ -44,6 +44,7 @@ window.MPEBatteryCart = (() => {
     return cents(bulkPriceTotal(n, price(pn) / 100, activeSaleForPart(p)));
   }
   function valid(r) {
+    if (r?.exactBattery) return price(r.battery) != null && price(r.charger) != null;
     if (r?.shop) return price(r.charger) != null && [...bundleBatteries].some(pn => price(pn) != null);
     return r && [r.tool,r.set,r.battery,r.charger,r.attachment].filter(Boolean).every(pn => price(pn) != null);
   }
@@ -114,7 +115,7 @@ window.MPEBatteryCart = (() => {
   }
   const serialSlot = ({s,i}) => (s.grouped || s.included && batteries.has(s.pn)) && rowNeedsUnitSerial(i);
   const matchesSlot = (pn,r) => !r || tools.get(pn)?.set === r.set ||
-    pn === r.battery || (ap.has(pn) && ap.has(r.battery));
+    pn === r.battery || (!r.exactBattery && ap.has(pn) && ap.has(r.battery));
   function holdSerial(serial, recipe) {
     if (_embeddedEdit || !['receipt','invoice'].includes(_docType)) return false;
     const current = rows();
@@ -253,9 +254,9 @@ window.MPEBatteryCart = (() => {
   // A deliberate split applies only while the same matching parts remain.
   function matchingParts(lines, r) {
     return lines.filter(({s}) => !s.virtual && !s.manual && !s.special &&
-      (s.pn === r.battery || (ap.has(r.battery) && ap.has(s.pn)) ||
+      (s.pn === r.battery || (!r.exactBattery && ap.has(r.battery) && ap.has(s.pn)) ||
        s.pn === r.charger || s.pn === r.attachment ||
-       (shop.has(r.tool) && (bundleBatteries.has(s.pn) || s.pn === specialCharger))))
+       (!r.exactBattery && shop.has(r.tool) && (bundleBatteries.has(s.pn) || s.pn === specialCharger))))
       .map(({s,qty}) => s.id + '/' + qty).join(',');
   }
   const assigned = new Map();
@@ -363,6 +364,10 @@ window.MPEBatteryCart = (() => {
     for (const group of plan.groups) {
       allocation.set(group.tool,group.tool);
       for (const id of [...group.batteries,group.charger,group.attachment]) if (id) allocation.set(id,group.tool);
+      // The first battery carries the charger savings. Keep the second serial
+      // on its own line even when both batteries came from one quantity box.
+      if (group.recipe.shop && group.batteries.length > 1)
+        allocation.set(group.batteries[1],group.batteries[1]);
     }
     let split = false;
     for (const row of lines) {
@@ -429,8 +434,11 @@ window.MPEBatteryCart = (() => {
         const regular = cents(cell.s.price) + cents(charger.s.price);
         const charge = plan.prices[group.tool] - cents(parent.s.price);
         const model = cell.s.desc.replace(/ battery$/i,'');
-        include(parent.i,cell,charge,model + ' + AL 101 bundle',regular/100);
+        const second = r.count === 2 && (group.batteries[1] ? index.get(group.batteries[1]).row : expect(r.battery,group.tool));
+        const extra = second ? Math.min(cents(second.s.price), Math.floor(charge / 2)) : 0;
+        include(parent.i,cell,charge - extra,model + ' + AL 101 bundle',regular/100);
         include(parent.i,charger,0,'AL 101 charger included');
+        if (second) include(parent.i,second,extra,r.batteryName + ' second battery',Number(second.s.price));
         continue;
       }
       for (const id of group.batteries) include(parent.i,index.get(id).row);
@@ -467,14 +475,15 @@ window.MPEBatteryCart = (() => {
           const {row,n} = index.get(id);
           return !row.sn[n];
         }));
-      const battery = ap.has(r.battery) ? 'AP 300 S or AP 30.1' : r.batteryName;
-      if (!previews.has(u.pn)) {
+      const battery = !r.exactBattery && ap.has(r.battery) ? 'AP 300 S or AP 30.1' : r.batteryName;
+      if (r.exactBattery) previews.set(u.pn,(u.price + r.bundleCents)/100);
+      else if (!previews.has(u.pn)) {
         const preview = solve({units:[{...u, choice:'yes'}], price, bulk});
         previews.set(u.pn,preview.total/100);
       }
       return {id:u.id,name:r.name,serial,confirmation:group && !missing && _docType !== 'quote' ?
         (r.count === 1 ? 'Battery scanned' : 'Batteries scanned') : '',
-        unitPrice:u.price/100,setPrice:group?.recipe.shop ? (u.price + bundleCents)/100 : previews.get(u.pn),
+        unitPrice:u.price/100,setPrice:group?.recipe.shop ? (u.price + group.recipe.bundleCents)/100 : previews.get(u.pn),
         status:group ? 'set' : u.choice === 'no' || u.choice === 'separate' || resolved.has(u.id) ? 'unit' : 'pending',
         missing:missing ? 'Scan ' + battery + ' battery' : ''};
     });
