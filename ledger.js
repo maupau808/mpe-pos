@@ -786,6 +786,34 @@
   // editor's state) and goes to the register with the one save; rect / save / cancel go back through the host. Nothing here writes
   // the sheet: the register's one save path does. opts: { cardFee, confirm(text) -> bool, changed(f), ended(result, f) }.
   // Without one.saveCustomer (app 0.3.66) Save sends the items only and f.followUp carries the customer for the silent session.
+  // Keep both dates in the same draft as the lines. Only Save writes History marks.
+  function dateDraft(r, today) {
+    const d = { date: r.date, due: r.dueDate, auto: !r.dueIsCustom, today };
+    d.changed = () => d.date !== r.date || (canEditDue(r) && (d.auto !== !r.dueIsCustom || (!d.auto && d.due !== r.dueDate)));
+    d.check = () => {
+      const sale = checkDate(r, d.date, today);
+      if (sale.error) return sale;
+      if (canEditDue(r) && d.auto) d.due = addDays(d.date, L.NET_DAYS);
+      const due = canEditDue(r) ? checkDue({ ...r, date: d.date }, d.due) : {};
+      return { sale, error: due.error };
+    };
+    d.rows = (place, now) => {
+      const { sale, error } = d.check();
+      if (error) throw new Error(error);
+      const rows = sale.same ? [] : dateRows(r, sale.date, place, now);
+      if (canEditDue(r) && (d.auto ? r.dueIsCustom : d.due !== r.dueDate || !r.dueIsCustom))
+        rows.push(...dueRows(r, d.auto ? '' : d.due, place, now));
+      return rows;
+    };
+    return d;
+  }
+  function editDatesHtml(f) {
+    const d = f.dates;
+    if (!d) return '';
+    const field = (key, label, min, max) => `<label>${label}<input type="date" data-edit-date="${key}" value="${esc(d[key])}" min="${esc(min)}" max="${esc(max)}"></label>`;
+    return '<div class="edit-dates">' + field('date', f.record.kind === 'invoice' ? 'Invoice date' : 'Sale date', L.DATE_MIN, d.today)
+      + (canEditDue(f.record) ? field('due', 'Due date', d.date, dueMax(d.date)) + '<button type="button" class="btn quiet sm" data-edit-net>Net 30</button>' : '') + '</div>';
+  }
   function editFlow(h, r, opts = {}) {
     const f = { txnId: r.txnId, record: r, state: null, seq: -Infinity, rectSeq: 0, done: false, deferred: false, everReady: false, cust: custEditStart(r), followUp: null };
     const one = h.editEmbed(r, { cardFee: !!opts.cardFee, storeCredit: opts.storeCredit || 0,
@@ -802,8 +830,10 @@
     // The panel's "Also update this customer's info" box (D3). The Jana stand-in is already a blank buyer in f.cust (savedField, D10).
     f.boxModel = () => custEditModel(r, f.cust);
     f.custChanged = () => customerChange(r, f.cust.typed) !== 'none';
-    f.changed = () => !!(f.state && f.state.dirty) || f.custChanged();
-    f.canSave = () => { const st = f.state; return !!(st && st.ready && st.canSave && !st.saving && !f.asked && !f.done && f.changed()); };
+    if (opts.today && !opts.paperEdit && canEditDate(r)) f.dates = dateDraft(r, opts.today);
+    f.onlyDates = () => !!f.dates?.changed() && !f.state?.dirty && !f.custChanged();
+    f.changed = () => !!(f.state && f.state.dirty) || f.custChanged() || !!f.dates?.changed();
+    f.canSave = () => { const st = f.state; return !!(st && st.ready && (st.canSave || f.onlyDates()) && !st.saving && !f.asked && !f.done && f.changed() && !(f.dates?.changed() && f.dates.check().error)); };
     f.draft = () => { // what is typed in the panel, shown live in the edit page's preview; only the keys that differ from the saved record. Never a save.
       if (f.done || !one.draftCustomer) return;
       one.command(msg({ cmd: 'draft', customer: customerPatch(r, f.cust.typed) }));
@@ -814,6 +844,8 @@
     f.save = () => {
       if (!f.canSave()) return false;
       f.asked = true;
+      f.dateOnlySave = f.onlyDates();
+      if (f.dateOnlySave) { one.command(msg({ cmd: 'cancel' })); return true; }
       const b = f.boxModel(), patch = customerPatch(r, f.cust.typed), updateInfo = b.change !== 'none' && b.ticked;
       const ref = f.cust.pick && f.cust.refOk ? { customerRef: f.cust.pick } : {}; // q:<id> / k:<key> as History has it; never an empty value
       if (one.saveCustomer) { one.command(msg({ cmd: 'save', updateInfo, customer: { ...patch, ...ref } })); return true; }
@@ -826,7 +858,7 @@
     f.cancel = () => {
       if (f.done || (f.state && f.state.saving)) return false;
       if (f.changed() && !(opts.confirm && opts.confirm('Throw away these changes?'))) return false;
-      f.followUp = null; f.viaCancel = false;
+      f.followUp = null; f.viaCancel = false; f.dateOnlySave = false;
       one.command(msg({ cmd: 'cancel' }));
       return true;
     };
@@ -865,7 +897,8 @@
     const warn = [];
     if (payLink) warn.push('This invoice has a pay link. If the total changes, it needs a new link after you save.');
     if (r.kind === 'quote' && r.convertedTo) warn.push(`Already turned into sale ${r.convertedTo}. That sale is not changed.`);
-    const why = st.problem ? `<div class="eprob" role="alert">${esc(st.problem)}</div>` : !f.changed() ? '<div class="ehint">Change the lines or the customer, then Save.</div>' : '';
+    const dateError = f.dates?.changed() && f.dates.check().error;
+    const why = dateError ? `<div class="eprob" role="alert">${esc(dateError)}</div>` : st.problem ? `<div class="eprob" role="alert">${esc(st.problem)}</div>` : !f.changed() && !f.dates ? '<div class="ehint">Change the lines or the customer, then Save.</div>' : '';
     return `<div class="money">${lnHtml('Old total', money(was / 100))}${now == null ? '' : lnHtml('New total', money(now / 100), ' tot')}`
       + (line && line.text && line.kind !== 'newTotal' ? `<div class="ln"><span class="emoney${editTone(line)}">${esc(line.text)}</span></div>` : '') + '</div>'
       + warn.map(w => `<div class="ewarn">${esc(w)}</div>`).join('') + why
@@ -1719,7 +1752,7 @@
     // spots (#editRail, redrawn by drawEdit), the timeline stays. A redraw keeps the caret.
     function drawEditRail() {
       const f = st.edit, ae = doc.activeElement, held = ae && ae.dataset && ae.dataset.cf && $('rail').contains(ae) ? { k: ae.dataset.cf, a: ae.selectionStart, b: ae.selectionEnd } : null;
-      $('rail').innerHTML = docLineHtml(f.record) + custEditHtml(f.record, f.cust, editBusy(f)) + '<div id="editRail" class="acts"></div>' + timelineHtml(historyFor(f.record, st.payRows, st.marks, st.records));
+      $('rail').innerHTML = docLineHtml(f.record) + editDatesHtml(f) + custEditHtml(f.record, f.cust, editBusy(f)) + '<div id="editRail" class="acts"></div>' + timelineHtml(historyFor(f.record, st.payRows, st.marks, st.records));
       if (held) { const el = $(CUST_IDS[held.k]); if (el && !el.disabled) { el.focus(); try { el.setSelectionRange(held.a, held.b); } catch (_) {} } }
     }
     const editBusy = f => !!(f.asked || (f.state && f.state.saving));
@@ -2003,12 +2036,38 @@
       const h = host();
       if (st.edit || st.busy || !h || !h.editEmbed) return;
       st.before = null;
-      st.edit = editFlow(h, r, { cardFee: cardFeeOf(r) > 0, storeCredit: r.creditUsed || 0, paperEdit,
+      st.edit = editFlow(h, r, { cardFee: cardFeeOf(r) > 0, storeCredit: r.creditUsed || 0, paperEdit, today: st.today,
         confirm: text => root.confirm(text), changed: f => { drawEdit(); if (f.everReady) ready?.(); },
         ended: res => { ready?.(); return endEmbed(r, res); } });
       st.edit.fromPaper = !!paperEdit;
       if (paperEdit && root.parent !== root) root.parent.postMessage({ type: 'paper-edit-started' }, root.location.origin);
       draw();
+    }
+    async function saveEditDates(r, res, f) {
+      const dates = f.dates;
+      let note = '';
+      st.busy = 'dates';
+      try {
+        if (res.pending) note = 'Dates were not saved. Reopen Edit once the sale is shared.';
+        else {
+          try { await host().appendPaymentRows(dates.rows(host().place, Date.now())); }
+          catch (e) { if (!e?.queued) throw e; note = SAVED_HERE; }
+          hist.done.length = hist.undone.length = 0;
+        }
+      } catch (_) { note = 'Dates were not saved. Reopen Edit to retry.'; }
+      finally { st.busy = ''; }
+      const follow = followUpRuns(f, res);
+      if (follow) await saveCustomerAfter(r, res, f);
+      else await load();
+      if (!note || note === SAVED_HERE) {
+        const fresh = recById(r.txnId);
+        const pdf = fresh ? await driveCopy(fresh, { date: dates.date, dueDate: dates.due }) : '';
+        if (!follow || note || /not updated/.test(pdf)) toast((f.dateOnlySave ? '' : editOutcomeText(r, res) + ' ') + (note || 'Dates saved.') + pdf);
+        return;
+      }
+      const message = f?.followUp && res?.ok && res.pending ? `${editOutcomeText(r, res)} The customer details were not saved yet. Open Edit again once it is shared.` : editOutcomeText(r, res);
+      if (!follow || note) toast((f?.dateOnlySave ? '' : message + ' ') + note);
+      await refileDrive(r, res);
     }
     // The one result: back to the same row (section, sub-tab, search and scroll as they were), a toast, then one fresh load.
     function endEmbed(r, res) {
@@ -2021,6 +2080,7 @@
           root.parent.postMessage({ type: 'paper-edit-finished', ok: !!res?.ok, pending: !!res?.pending, printFailed: res?.code === 'print_failed' }, root.location.origin);
         }
       }
+      if (f?.dates?.changed() && res?.ok && (!res.cancelled || f.dateOnlySave)) return saveEditDates(r, res, f);
       if (followUpRuns(f, res)) return saveCustomerAfter(r, res, f).then(() => refileDrive(r, res));
       toast(f && f.followUp && res && res.ok && res.pending ? `${editOutcomeText(r, res)} The customer details were not saved yet. Open Edit again once it is shared.` : editOutcomeText(r, res));
       return load().then(() => refileDrive(r, res));
@@ -2032,6 +2092,16 @@
         $('editBar').innerHTML = editTitleHtml(f);
         if ($('editRail')) $('editRail').innerHTML = editRailHtml(f, { payLink: f.record.kind === 'invoice' && !!rawLink(f.record), credit: !!credits() });
         const busy = editBusy(f); // while saving the panel's fields wait too
+        const d = f.dates;
+        if (d) {
+          const due = $('rail').querySelector('[data-edit-date="due"]');
+          if (due && d.date && !checkDate(f.record, d.date, d.today).error) {
+            d.check();
+            due.min = d.date; due.max = dueMax(d.date);
+            if (d.auto && due.value !== d.due) due.value = d.due;
+          }
+          $('rail').querySelectorAll('.edit-dates input, .edit-dates button').forEach(el => { el.disabled = busy; });
+        }
         $('rail').querySelectorAll('.cedit input').forEach(el => { el.disabled = busy || (el.id === 'dcUpdate' && !!f.boxModel().lock); });
       } else $('editBar').innerHTML = '';
       sendRect();
@@ -2449,6 +2519,20 @@
     const rail = $('rail');
     // The panel's customer fields during an edit: typing goes to st.edit.cust; the panel's Save and Cancel follow it.
     // The due date box: what is typed is kept (a background redraw keeps it); Enter saves, Escape cancels.
+    rail.addEventListener('click', e => {
+      const f = st.edit;
+      if (!e.target.closest('[data-edit-net]') || !f?.dates || editBusy(f)) return;
+      f.dates.auto = true;
+      drawEdit();
+    });
+    rail.addEventListener('input', e => {
+      const key = e.target.dataset.editDate, f = st.edit;
+      if (!key || !f?.dates || editBusy(f)) return;
+      const d = f.dates;
+      d[key] = e.target.value;
+      if (key === 'due') d.auto = !!d.date && d.due === addDays(d.date, L.NET_DAYS);
+      drawEdit();
+    });
     rail.addEventListener('input', e => { if (e.target.id === 'dueIn' && st.dueEdit) st.dueEdit.value = e.target.value; if (e.target.id === 'dateIn' && st.dateEdit) st.dateEdit.value = e.target.value; });
     // The order note box: typing is kept in st.noteEdits (per record, so another row and back keeps it); its keys stay in the box.
     rail.addEventListener('input', e => { const r = e.target.id === 'oNoteText' && byId(ui.sel), ed = r && st.noteEdits[r.txnId]; if (ed) ed.text = e.target.value; });
