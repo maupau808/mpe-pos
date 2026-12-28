@@ -1,8 +1,8 @@
 {
-  "posRelease": "2026.12.27.1",
+  "posRelease": "2026.12.28.1",
   "forceRelease": "2026.10.17.1",
   "desktopRelease": "0.4.45",
-  "publishedAt": "2026-12-28T09:07:34Z",
+  "publishedAt": "2026-12-28T09:27:26Z",
   "desktop": {
     "windows": {
       "version": "0.4.45",
@@ -62,7 +62,7 @@
     }
   },
   "parts": {
-    "release": "2026.12.23.2",
+    "release": "2026.12.28.1",
     "files": [
       {
         "name": "mpe_parts.db",
@@ -116,14 +116,14 @@
       },
       {
         "name": "mpe_parts.html",
-        "size": 165638,
-        "sha256": "8a582fbe78030076ff8856cd72dedb789a0d5c0ee28042f630a21a7fc7c0ef71",
+        "size": 165670,
+        "sha256": "0a62359e7a8300072b9ef715b2da2b463e24af1fb6b0be77cc03ea21917ba764",
         "chunks": [
           {
-            "fileId": "1_3EPN28m_uSPK4QUlXv-Z4ZipfI9g-2r",
-            "name": "MPE-Parts-2026.12.23.1-mpe_parts.html.gz.part-000",
-            "size": 53650,
-            "sha256": "d9309bdd32a91d9e8d52d9d5e8b6b8eccddf4c373f622da3f8ac8092c86352a0"
+            "fileId": "1QnyPjvxcXA4v6IhZbxhDAJJOcQee0tb8",
+            "name": "MPE-Parts-2026.12.28.1-mpe_parts.html.gz.part-000",
+            "size": 53656,
+            "sha256": "281f8542dc95dd6a6a2a91cf54038c974b321989dcf73c7b6c2c8e98c7f1a3d3"
           }
         ]
       },

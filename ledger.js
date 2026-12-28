@@ -1540,6 +1540,8 @@
     // Row: who (or the top item), total; then date and time, and the type with its status for invoices.
     function rowHtml(r) {
       const paid = r.kind === 'invoice' && r.state === 'paid'; // fully paid: a check mark replaces the Sent tag (report 8262d05c)
+      const converted = r.kind === 'quote' && r.convertedTo
+        ? `<span class="converted" role="img" aria-label="Converted to ${esc(r.convertedTo)}" title="Converted to ${esc(r.convertedTo)}"><svg width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2v4a4 4 0 0 0 4 4h8m-4-4 4 4-4 4"/></svg></span>` : '';
       const owing = r.kind === 'invoice' && UNPAID.has(r.state); // the due status takes the time's place on the date line (Trevor, Nov 6)
       const hc = st.helcimOk && r.kind === 'invoice' && (st.looks[r.txnId] ? (st.looks[r.txnId] === 'ACH returned' ? 'ACH returned' : 'Needs a look') : st.hcStatuses[r.txnId]);
       const when = [fmtDList(r.date, st.today), hc || (owing ? '' : fmtT(r.time))].filter(Boolean).join(' · ');
@@ -1548,7 +1550,7 @@
       const kind = r.state === 'cancelled' ? '<b class="k-cancel">Cancelled</b>' : repair ? '<b class="k-repair">Repair</b>' : r.kind === 'receipt' ? '' : `<b class="k-doc">${esc(KIND_LABEL[r.kind])}</b>`;
       return `<button class="row${r.state === 'void' || r.state === 'cancelled' ? ' is-void' : ''}" role="option" data-id="${esc(r.txnId)}" aria-selected="${r.txnId === ui.sel}">
         <span class="nm${r.qboBuyer || !(r.company || r.name) ? ' noname' : ''}">${esc(r.qboBuyer ? 'QuickBooks buyer: ' + r.qboBuyer.name : who(r))}</span><span class="amt num">${money(UNPAID.has(r.state) ? r.balance : r.total)}</span>
-        <span class="sub num">${esc(when)}${owing ? `<span class="due-count${r.state === 'overdue' ? ' late' : ''}">${esc(statusOf(r, st.today).text)}</span>` : ''}</span><span class="when">${paid ? '<span class="paid" role="img" aria-label="Paid" title="Paid">\u2713</span>' : sentOf(r) ? '<span class="sent" title="Emailed">Sent</span>' : ''}${kind}</span></button>`;
+        <span class="sub num">${esc(when)}${owing ? `<span class="due-count${r.state === 'overdue' ? ' late' : ''}">${esc(statusOf(r, st.today).text)}</span>` : ''}</span><span class="when">${paid ? '<span class="paid" role="img" aria-label="Paid" title="Paid">\u2713</span>' : sentOf(r) ? '<span class="sent" title="Emailed">Sent</span>' : ''}${converted}${kind}</span></button>`;
     }
 
     // Customer row: name, what is owed, then contact and last activity.
