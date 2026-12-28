@@ -419,6 +419,19 @@
   function paymentRowsFor(r, method, today, place, now, amount) {
     return [L.buildPaymentRow({ invoice_number: r.number, txnId: r.txnId, date: today, amount: amount == null ? r.balance : amount, method, place: place || '' }, now)];
   }
+  // Ask only about this saved check. Never send invoice details or start a Clover transaction.
+  async function cloverCheckStatus(row) {
+    const key = [row[0], row[1], row[2], Math.round(Number(row[4]) * 100)];
+    const bytes = await root.crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(key)));
+    const digest = Array.from(new Uint8Array(bytes), v => v.toString(16).padStart(2, '0')).join('');
+    if (root.mpeDesktop) return root.mpeDesktop.cloverCheckStatus?.(digest) || 'unavailable';
+    if (root.location.protocol !== 'https:' || new URLSearchParams(root.location.search).has('fixture')) return 'unavailable';
+    const response = await root.fetch('http://127.0.0.1:8765/today/clover-check-status', {
+      method: 'POST', body: digest, credentials: 'omit', referrerPolicy: 'no-referrer',
+      redirect: 'error', signal: AbortSignal.timeout(2500)
+    });
+    return response.ok && (await response.json()).status;
+  }
   // The amount typed in the payment box: a number above 0 and no more than what is owed, or an error to show.
   function checkAmount(text, balance) {
     const v = s(text).replace(/[$,\s]/g, '');
@@ -1270,12 +1283,12 @@
       setRecords(model.records);
     }
     // One load at a time is counted so a local refresh never races it; when the last one ends a waiting local refresh runs.
-    async function load(noMove) {
+    async function load(noMove, savedCheck) {
       st.loadOn++; st.loadSeq++;
-      const task = st.reading = loadRun(noMove);
+      const task = st.reading = loadRun(noMove, savedCheck);
       try { return await task; } finally { st.loadOn--; if (st.reading === task) st.reading = null; local.flush(); }
     }
-    async function loadRun(noMove) {
+    async function loadRun(noMove, savedCheck) {
       const h = host();
       if (!h) { st.phase = 'nohost'; return draw(); }
       if (h.shopSettings && !st.shopStarted) { // background only: page load, every 5 minutes, window shown again; never on a print
@@ -1296,7 +1309,7 @@
         st.loadedHost = h; st.loadedAt = Date.now(); st.phase = 'ready'; fresh = true; st.loadFresh = (st.loadFresh || 0) + 1; // counts loads that really read the sheet
       } catch (e) {
         st.phase = e && e.code === 'not_signed_in' ? 'signedout' : (st.model ? 'ready' : 'error');
-        if (st.model) toast('Could not refresh. Showing what was loaded before.');
+        if (st.model && !savedCheck) toast('Could not refresh. Showing what was loaded before.');
       }
       // D18: overpaid sales with a customer move to store credit now (also the retry after a failed credit row). Once per load.
       if (!noMove && fresh && credits()) { // never on the rows of an earlier load (this one failed)
@@ -1837,8 +1850,25 @@
     async function run(name, fn, okMsg) {
       const dir = keyDir; keyDir = '';
       if (st.busy) return;
+      stopCheck();
       st.busy = name; draw();
-      try { const msg = await fn(); st.busy = ''; await load(); if (msg || okMsg) { hist.done.length = hist.undone.length = 0; toast(offer(msg, dir) || okMsg, true); } }
+      try {
+        const msg = await fn();
+        st.busy = '';
+        if (!msg?.checkRow) await load();
+        if (msg || okMsg) {
+          hist.done.length = hist.undone.length = 0;
+          toast(offer(msg, dir) || okMsg, true);
+        }
+        if (msg?.checkRow) {
+          // A failed refresh after a successful save must never invite a second payment.
+          const span = $('toast').querySelector('span');
+          if (!await load(false, true).catch(() => false) && span?.isConnected) {
+            span.dataset.refreshFailed = '1';
+            span.textContent += ' History refresh failed.';
+          }
+        }
+      }
       catch (e) { st.busy = ''; draw(); toast(e && e.code === 'not_signed_in' ? 'Not signed in to Google. Nothing was saved.' : 'That did not go through. Nothing changed. Try again.'); }
     }
     // Take payment: amount (what is owed, typed over for a part payment) and how it was paid.
@@ -1880,7 +1910,8 @@
         await host().appendPaymentRows(rows);
         const left = cents(r.balance - amount);
         if (r.kind === 'quote') return { text: `${money(amount)} deposit taken on ${r.number} by ${METHOD_LABEL[method].toLowerCase()}.`, undo: () => undoPaid(r.txnId, payId) };
-        return { text: left > 0 ? `${money(amount)} taken on ${r.number} by ${METHOD_LABEL[method].toLowerCase()}. ${money(left)} still owed.`
+        return { checkRow: method === 'check' ? rows[0] : null,
+          text: left > 0 ? `${money(amount)} taken on ${r.number} by ${METHOD_LABEL[method].toLowerCase()}. ${money(left)} still owed.`
           : `${r.number} paid in full by ${METHOD_LABEL[method].toLowerCase()}.`, undo: () => undoPaid(r.txnId, payId) };
       });
     }
@@ -1986,7 +2017,7 @@
         } : null;
         const tok = !url && canAdd && !options ? await host().emailPrepare(r, request, PAY_TOKEN) : null;
         const payLink = emailPayLink(r, url, canAdd, { plain: prep.message, token: tok && tok.message }, add);
-        if (payLink) Object.assign(payLink, { replace, onLinkProgress: host().helcim?.onLinkProgress, canPaymentRequest: host().helcim?.canPaymentRequest === true, canCancelAndReplace: host().helcim?.canCancelAndReplace === true, number: r.number, revision: url && linkMark(r)?.revision || 1, balance: r.balance < r.total ? r.balance : null, options, hostedOptions, autoInclude: !!settings?.autoInclude, setIncluded });
+        if (payLink) Object.assign(payLink, { invoiceMethodsConfirmed: settings?.invoiceMethodsConfirmed, replace, onLinkProgress: host().helcim?.onLinkProgress, canPaymentRequest: host().helcim?.canPaymentRequest === true, canCancelAndReplace: host().helcim?.canCancelAndReplace === true, number: r.number, revision: url && linkMark(r)?.revision || 1, balance: r.balance < r.total ? r.balance : null, options, hostedOptions, autoInclude: !!settings?.autoInclude, setIncluded });
         st.busy = ''; draw();
         const out = await root.MPEEmailWindow.open({ ...prep, pages: prep.pages || (st.pages || []).slice(0, 1), key: r.txnId, heading: `Email ${KIND_LABEL[r.kind].toLowerCase()} ${r.number}`,
           cannotSend: prep.canSend ? '' : 'This app needs its update before it can send. The update installs by itself when the register is idle.',
@@ -2381,7 +2412,42 @@
 
     // ---- small UI pieces
     const toastRaw = makeToast($('toast'), setTimeout, clearTimeout, () => { hist.done.length = hist.undone.length = 0; });   // the key only ever acts on the Undo button that is on screen
-    const toast = (m, keepSteps) => { if (!keepSteps) hist.done.length = hist.undone.length = 0; toastRaw(m); };
+    let checkWatch;
+    function stopCheck() {
+      clearTimeout(checkWatch?.timer);
+      checkWatch = null;
+    }
+    const toast = (m, keepSteps) => {
+      stopCheck();
+      if (!keepSteps) hist.done.length = hist.undone.length = 0;
+      if (!m?.checkRow) return toastRaw(m);
+      toastRaw({ ...m, text: m.text + ' Clover pending. Do not ring this check again.' });
+      const watch = checkWatch = { until: Date.now() + 75000 };
+      const span = $('toast').querySelector('span');
+      const active = () => watch === checkWatch && !pageHidden() && Date.now() < watch.until;
+      // The shop sync can take a minute. No repeating timer, no reads while hidden.
+      const delays = [5000, 10000, 20000, 30000];
+      async function check() {
+        if (!active()) return;
+        const status = await cloverCheckStatus(m.checkRow).catch(() => 'unavailable');
+        if (!active()) return;
+        if (status === 'pending' && delays.length) {
+          watch.timer = setTimeout(check, delays.shift());
+          return;
+        }
+        stopCheck();
+        const result = (status === 'recorded' ? 'Check recorded in Clover.'
+          : status === 'review' ? 'Clover needs review. Do not ring this check again.'
+          : status === 'pending' ? 'Clover still pending. Do not ring this check again.'
+          : 'Clover status unavailable. Do not ring this check again.') + (span.dataset.refreshFailed ? ' History refresh failed.' : '');
+        // Preserve the original seven-second Undo window. A later receipt has no new Undo.
+        if (span.isConnected && $('toast').classList.contains('show')) span.textContent = m.text + ' ' + result;
+        else toastRaw(m.checkRow[1] + ' · ' + result);
+      }
+      check();
+    };
+    root.addEventListener('blur', stopCheck);
+    doc.addEventListener('visibilitychange', () => { if (doc.hidden) stopCheck(); });
     // A result that must be seen (the QuickBooks save and weekly check): held while this page is hidden, shown when it is next visible.
     // The app hides History with setVisible(false), which may not fire visibilitychange: an unfocused page counts as hidden too, and focus or the app's shown message releases it.
     const pageHidden = () => doc.visibilityState === 'hidden' || frameHidden() || !doc.hasFocus();

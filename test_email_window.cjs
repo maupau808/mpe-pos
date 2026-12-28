@@ -104,6 +104,34 @@ if (process.versions.electron) {
     const paySettings = { options: both, hostedOptions: both, canAdd: true, autoInclude: true,
       add: async options => ({ url: URL1, message: linked(options), pages: ['fee page'] }),
       setIncluded: async (on, options) => ({ message: on ? linked(options) : START, pages: [on ? 'fee page' : 'plain page'] }) };
+    // New Desktop uses the merchant's confirmed invoice methods, with fees off.
+    const hosted = { ...paySettings, canPaymentRequest:true, invoiceMethodsConfirmed:true };
+    await run({ payLink:hosted }, async ({ q, btn, msg }) => {
+      const pick = key => q('[data-method="' + key + '"]');
+      ok('confirmed methods locked and no fee choice', pick('ach').disabled && pick('card').disabled && (!pick('feeSaver') || pick('feeSaver').disabled));
+      ok('confirmed link enabled', !btn().disabled);
+      await shot('hosted');
+      btn().click(); await sleep(30);
+      ok('confirmed fee-free terms applied', msg() === linked(both));
+    });
+    await run({ payLink:{...hosted, invoiceMethodsConfirmed:false} }, async ({ q, btn }) => {
+      ok('unconfirmed methods block creation', btn().disabled && q('[data-a=send]').disabled && /Settings/.test(q('[data-pay]').textContent));
+      q('[data-method=include]').click();
+      ok('plain invoice still available', !q('[data-a=send]').disabled);
+    });
+    const oldMethods = {ach:true, card:false, feeSaver:false};
+    let replacement;
+    await run({message:linked(oldMethods), payLink:{...hosted, url:URL1, options:oldMethods, replace:async m => {
+      replacement=m; return {url:URL1+'2', revision:2, message:withPay(helcimPayLines(URL1+'2',m)), pages:['updated']};
+    }}}, async ({ q, msg }) => {
+      ok('old terms block sending and copying', q('[data-a=send]').disabled && q('[data-a=copylink]').disabled);
+      q('[data-a=replace]').click();
+      ok('replacement uses current defaults', q('[data-method=card]').checked && q('[data-method=card]').disabled);
+      q('[data-a=backlink]').click();
+      ok('Back preserves old terms and block', !q('[data-method=card]').checked && q('[data-a=send]').disabled);
+      q('[data-a=replace]').click(); q('[data-a=newlink]').click(); await sleep(30);
+      ok('replacement receives exact methods', replacement?.ach && replacement?.card && !replacement.feeSaver && !q('[data-a=send]').disabled && msg().includes(URL1+'2'));
+    });
     // Simulate delivery only to a local callback, then decode the actual MIME parts.
     {
       localStorage.clear();

@@ -232,6 +232,17 @@
     }
     // The app supplies the confirmed hosted methods. Never offer a link with a different checkout.
     const methods = pl?.options && { ...pl.options };
+    // Earlier shells can change the provider's methods per request. API invoices
+    // inherit Helcim's defaults, so their checkboxes are read-only.
+    const fixedMethods = typeof pl?.invoiceMethodsConfirmed === 'boolean';
+    function hostedProblem() {
+      if (!fixedMethods) return '';
+      if (!pl.invoiceMethodsConfirmed || !pl.hostedOptions)
+        return 'Confirm the invoice methods in Desktop Settings → Helcim.';
+      if (methods.feeSaver || methods.ach !== pl.hostedOptions.ach || methods.card !== pl.hostedOptions.card)
+        return 'This link has different payment terms. Choose New link to replace it.';
+      return '';
+    }
     let included = !!activeUrl || (saved?.paymentIncluded ?? !!pl?.autoInclude);
     // Never carry an old invoice link across an edit, a disabled integration or a new payment request.
     const savedUrl = saved?.paymentUrl;
@@ -272,14 +283,15 @@
       const box = (key, title, checked, locked) =>
         `<label><input type="checkbox" data-method="${key}"${checked ? ' checked' : ''}${locked ? ' disabled' : ''}>${title}</label>`;
       const locked = !!activeUrl && (!replacing || !!pending), hosted = pl.hostedOptions;
-      const lockMethods = busy || (locked && !pl.canPaymentRequest);
-      $('[data-a=send]').disabled = !!opts.cannotSend || !!replacing || busy;
+      const lockMethods = fixedMethods || busy || (locked && !pl.canPaymentRequest);
+      const problem = hostedProblem();
+      $('[data-a=send]').disabled = !!opts.cannotSend || !!replacing || busy || (included && !!problem);
       $('[data-a=save]').disabled = !!replacing || busy;
       const matches = hosted && !!hosted.ach === !!methods.ach && !!hosted.card === !!methods.card;
-      const explanation = !methods.ach && !methods.card ? 'Choose a payment method.'
+      const explanation = problem || (!methods.ach && !methods.card ? 'Choose a payment method.'
         : pl.canPaymentRequest ? ''
         : !hosted ? 'Confirm the Helcim invoice methods in POS Settings.'
-        : !matches ? 'Match the payment methods in Helcim and POS Settings before adding a link.' : '';
+        : !matches ? 'Match the payment methods in Helcim and POS Settings before adding a link.' : '');
       const amount = pl.balance > 0 ? ' for ' + Number(pl.balance).toLocaleString('en-US', { style: 'currency', currency: 'USD' }) : '';
       const action = (key, text, disabled = false) => '<button type="button" class="btn" data-a="' + key + '"' +
         (busy || disabled ? ' disabled' : '') + '>' + esc(text) + '</button>';
@@ -291,18 +303,18 @@
           ? 'Cancels only the old Helcim link for ' + paymentNumber(revision) + '. Your POS sale stays open.'
           : 'Cancel the unpaid ' + paymentNumber(revision) + ' in Helcim first. POS will check it before creating ' + paymentNumber(revision + 1) + '.')
           + (matches || (!methods.ach && !methods.card) ? '' : ' Then set ' + methodName() + ' on ' + paymentNumber(revision + 1) + ' in Helcim.');
-      const status = progress || failure || (included && !replacing ? ready : '');
+      const status = progress || failure || (included && !replacing ? (locked && problem || ready) : '');
       payEl.innerHTML = box('include', 'Include payment link' + amount, included, busy || !!replacing)
         + (included ? `<div class="methods">
           ${box('ach', 'Bank transfer (ACH)', methods.ach, lockMethods)}
           ${box('card', 'Credit card', methods.card, lockMethods)}
-          ${box('feeSaver', 'Customer pays card fee', methods.feeSaver, lockMethods || !canChoose())}
+          ${fixedMethods && !methods.feeSaver ? '' : box('feeSaver', 'Customer pays card fee', methods.feeSaver, lockMethods || !canChoose())}
           </div>` + (status ? '<div class="state' + (failure ? ' failed' : '') + '" role="status">' + esc(status) + '</div>' : '')
           + (progress ? '<progress class="working" aria-label="Creating payment link"></progress>' : '')
           + (replacing ? '<span class="hint" role="status">' + esc(step) + '</span>' +
             (pending ? '' : action('backlink', 'Back')) + action('newlink', busy ? (pl.canPaymentRequest ? 'Replacing…' : 'Checking…') : pending ? 'I set ' + methodName() :
               pl.canPaymentRequest ? 'Replace link' : pl.canCancelAndReplace ? 'Cancel & replace' : 'Create new link', !methods.ach && !methods.card)
-          : locked ? `<span class="u" title="${esc(activeUrl)}">${esc(activeUrl)}</span><button type="button" class="btn" data-a="copylink">Copy</button>` + (pl.replace ? action('replace', pl.canPaymentRequest ? 'New link' : 'Replace link') : '')
+          : locked ? `<span class="u" title="${esc(activeUrl)}">${esc(activeUrl)}</span>` + action('copylink', 'Copy', !!problem) + (pl.replace ? action('replace', pl.canPaymentRequest ? 'New link' : 'Replace link', pl.invoiceMethodsConfirmed === false) : '')
           : `<span class="hint">${esc(progress || failure ? '' : explanation || paymentNote())}</span><button type="button" class="btn addlink" data-a="addlink"${busy || explanation ? ' disabled' : ''}>${busy ? 'Adding link…' : pl.canPaymentRequest ? 'Create link' : 'Add pay link'}</button>`) : '');
     }
     function updatePayment(out, show) {
@@ -318,7 +330,7 @@
       preview();
     }
     async function newLink() {
-      if (!replacing || !pl.replace || (!methods.ach && !methods.card)) return;
+      if (!replacing || !pl.replace || hostedProblem() || (!methods.ach && !methods.card)) return;
       busy = true; err(''); holdLink();
       const stop = linkStarted(); paymentControls();
       try {
@@ -373,6 +385,7 @@
         if (busy || !key) return;
         failure = ready = '';
         if (key === 'include') return changeInclusion(e.target.checked);
+        if (fixedMethods) return;
         if (pl.canPaymentRequest && activeUrl && !replacing) replacing = { ...methods };
         if (replacing) holdLink();
         methods[key] = e.target.checked;
@@ -457,6 +470,7 @@
         if (a === 'close') tryClose();
         if (a === 'replace' && pl?.replace && activeUrl && included) {
           replacing = { ...methods };
+          if (fixedMethods) Object.assign(methods, pl.hostedOptions);
           failure = ready = '';
           holdLink();
           err(''); paymentControls();
@@ -483,6 +497,7 @@
           const v = values(), why = wrongAccount(opts) || check(v);
           if (why) return err(why);
           if (savedUrl && savedUrl !== activeUrl && v.message.includes(savedUrl)) return err('This draft has an old payment link. Remove it before sending.');
+          if (methods && included && hostedProblem()) return err(hostedProblem());
           if (methods && included && !activeUrl) return err('Add the pay link or turn off Include payment link.');
           if (methods && activeUrl && included !== v.message.includes(activeUrl)) return err('Check the payment link in the message before sending.');
           const mail = mailOf(v);

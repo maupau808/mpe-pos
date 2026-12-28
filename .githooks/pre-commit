@@ -4,6 +4,15 @@ set -eu
 staged_index=$(git diff --cached --name-only -- index.html)
 staged_manifest=$(git diff --cached --name-only -- version.json)
 
+# Check the whole outgoing release, including any earlier unpublished commits.
+actual=$(git diff --cached --name-only --no-renames origin/main -- | LC_ALL=C sort)
+printf 'POS release changes\n%s\n' "$actual"
+expected=$(printf '%s\n' "${MPE_POS_FILES:-}" | tr ' ' '\n' | LC_ALL=C sort)
+if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+  echo 'POS release blocked. Set MPE_POS_FILES to the reviewed paths only.' >&2
+  exit 1
+fi
+
 if [ -z "$staged_index" ] && [ -z "$staged_manifest" ]; then
   exit 0
 fi
