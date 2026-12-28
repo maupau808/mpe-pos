@@ -102,27 +102,23 @@ window.MPEBatteryCart = (() => {
       return {i,el,s:el._set,qty:Number(byId('qty-' + i).value) || 1, sn:serials(i)};
     }).sort((a,b) => a.s.sequence - b.s.sequence);
   }
-  // A factory set may have only the tool in STIHL's delivery records.
-  // Unlisted numbers belong to the battery in the box. Identical slots
-  // fill in order, while different battery models still need a choice.
-  function claimBoxedBattery(serial) {
-    if (_embeddedEdit || !['receipt','invoice'].includes(_docType)) return false;
-    const current = rows();
-    if (current.some(x => x.s.held?.includes(serial))) return false;
-    const open = current.filter(x => x.s.included && batteries.has(x.s.pn) && rowNeedsUnitSerial(x.i));
-    if (!open.length || open.some(x => x.s.pn !== open[0].s.pn)) return false;
-    return fillOpenScanSerial(open[0].i,serial);
+  function family(pn) {
+    return (tools.get(pn)?.batteryName || part(pn)?.desc || '').match(/^(AP|AK|AS)\b/i)?.[1].toUpperCase();
   }
-  const serialSlot = ({s,i}) => (s.grouped || s.included && batteries.has(s.pn)) && rowNeedsUnitSerial(i);
+  const serialSlot = ({s,i}) => (s.grouped || batteries.has(s.pn)) && rowNeedsUnitSerial(i);
   const matchesSlot = (pn,r) => !r || tools.get(pn)?.set === r.set ||
     pn === r.battery || (!r.exactBattery && ap.has(pn) && ap.has(r.battery));
   function holdSerial(serial, recipe) {
     if (_embeddedEdit || !['receipt','invoice'].includes(_docType)) return false;
     const current = rows();
     if (current.some(x => x.s.held?.includes(serial))) return true;
-    const owner = current.find(x => x.s.grouped && tools.has(x.s.pn) &&
-      (!recipe || tools.get(x.s.pn).set === recipe.set));
-    if (!owner || !current.some(x => serialSlot(x) && matchesSlot(x.s.pn,recipe))) return false;
+    const owner = recipe
+      ? current.find(x => x.s.grouped && tools.get(x.s.pn)?.set === recipe.set)
+      : current.findLast(x => !x.s.manual && (tools.has(x.s.pn) || x.s.special) && family(x.s.pn));
+    if (!owner) return false;
+    const open = current.some(x => serialSlot(x) && (recipe ? matchesSlot(x.s.pn,recipe) :
+      family(x.s.pn) === family(owner.s.pn)));
+    if (!open && (recipe || owner.s.grouped || owner.s.special)) return false;
     (owner.s.held ||= []).push(serial);
     updateSummary();
     return true;
@@ -135,21 +131,48 @@ window.MPEBatteryCart = (() => {
     if (!owner) return null;
     const serial = owner.s.held[0], choices = [];
     const recipe = multiSerials.has(canonicalSerialNumber(serial)) && tools.get(owner.s.pn);
+    const tool = tools.get(owner.s.pn);
+    const system = family(owner.s.pn);
     for (const {s,i} of current.filter(serialSlot)) {
+      if (!recipe && (family(s.pn) !== system ||
+          (tool?.exactBattery && batteries.has(s.pn) && s.pn !== tool.battery))) continue;
       if (!matchesSlot(s.pn,recipe)) continue;
       const models = new Set([s.pn]);
-      if (s.virtual && ap.has(s.pn)) for (const pn of ap) models.add(pn);
+      if (s.virtual && !tool?.exactBattery && ap.has(s.pn)) for (const pn of ap) if (part(pn)) models.add(pn);
       for (const pn of models) {
-        const name = tools.get(pn)?.name || part(pn)?.desc?.replace(/ battery$/i,'');
+        const name = tools.get(pn)?.name || part(pn)?.desc?.replace(/ battery$/i,'').replace(/\.0 /,' ');
         if (name) choices.push({id:s.id, pn, name, line:rowPos(i)});
+      }
+    }
+    // A bare motor may have no battery row yet. Offer only its system,
+    // retaining stricter model requirements for the two-battery blowers.
+    if (!recipe && tool && !owner.s.grouped) {
+      const models = tool.exactBattery ? [tool.battery] : new Set([tool.battery, ...batteries]);
+      for (const pn of models) {
+        if (family(pn) !== system || choices.some(c => c.pn === pn)) continue;
+        const battery = part(pn);
+        if (!battery || price(pn) == null) continue;
+        choices.push({pn, name:battery.desc.replace(/ battery$/i,'').replace(/\.0 /,' '), add:true});
       }
     }
     const labels = choices.map(c => c.name);
     for (const c of choices) if (labels.indexOf(c.name) !== labels.lastIndexOf(c.name)) c.name += ' · Line ' + c.line;
-    return {serial, choices, choose(choice) {
+    const batteryOnly = choices.length > 0 && choices.every(c => batteries.has(c.pn));
+    return {serial, choices, batteryOnly, choose(choice) {
       if (_nextTransactionBusy || _printPreparationPromise || _directPrintInFlight ||
           byId('price-' + owner.i)?._set !== owner.s || owner.s.held[0] !== serial) return;
       if (!choice) { owner.s.held.shift(); updateSummary(); return; }
+      if (choice.add) {
+        const product = part(choice.pn);
+        if (!product || family(choice.pn) !== system || !batteries.has(choice.pn) ||
+            rows().some(x => x.sn.includes(serial))) return;
+        // Use the normal physical scan path. No product-code or serial binding.
+        owner.s.held.shift();
+        const i = fillScannedPart(product);
+        fillOpenScanSerial(i,serial);
+        applyPackageDeals(serial,i);
+        return;
+      }
       const row = rows().find(x => x.s.id === choice.id && serialSlot(x));
       if (!row || Array.from(tbody.querySelectorAll('.sn-input')).some(input => canonicalSerialNumber(input.value) === serial)) {
         updateSummary();
@@ -499,7 +522,7 @@ window.MPEBatteryCart = (() => {
     if (pending) window.MPESetPicker?.showPending();
     return pending;
   }
-  return {bind,reset,restore,snapshot,refresh,markManual,blocked,direct,charger,claim,serialRecipe,unsold,holdSerial,claimBoxedBattery,
+  return {bind,reset,restore,snapshot,refresh,markManual,blocked,direct,charger,claim,serialRecipe,unsold,holdSerial,
     get tracking(){return tracking;}, eligible:pn => tools.has(pn) || !!kitFor(pn) || component(pn),
     get active(){return active;}, get questions(){return questions;},
     set loading(value){loading = value;},

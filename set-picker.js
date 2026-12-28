@@ -224,7 +224,7 @@
     if (!review) { box.replaceChildren(); return; }
     const title = document.createElement('strong');
     title.setAttribute('role','status');
-    title.textContent = review.choices.length ? 'Which item has SN ' + review.serial + '?' : 'No open serial box for ' + review.serial;
+    title.textContent = review.batteryOnly ? 'Which battery has SN ' + review.serial + '?' : review.choices.length ? 'Which item has SN ' + review.serial + '?' : 'No open serial box for ' + review.serial;
     box.replaceChildren(title);
     for (const choice of [...review.choices, null]) {
       const button = document.createElement('button');
@@ -238,7 +238,7 @@
   function render(data) {
     sale = data;
     const { items, scanCount, lastScan } = data;
-    if (!items.length) {
+    if (!items.length && !data.review) {
       if (panel) panel.hidden = true;
       current = token = changing = null;
       return;
@@ -247,7 +247,7 @@
     panel.hidden = false;
     const resolved = items.filter(item => item.status !== 'pending');
     if (!resolved.some(item => item.id === changing)) changing = null;
-    const item = items.find(item => item.id === changing) || items.find(item => item.status === 'pending');
+    const item = data.review ? null : items.find(item => item.id === changing) || items.find(item => item.status === 'pending');
     panel.classList.toggle('sp-asking', !!item);
     panel.setAttribute('role', item ? 'dialog' : 'region');
     if (item) panel.setAttribute('aria-labelledby','setQuestion');
@@ -261,6 +261,11 @@
     showSerial(item ? null : data.review);
     find('.sp-result').hidden = !!item || !!data.review;
     find('.sp-info').hidden = !!data.review;
+    if (data.review) {
+      current = token = changing = null;
+      review([]);
+      return;
+    }
     if (item) {
       question(item, items);
     } else {
@@ -296,7 +301,7 @@
   }
 
   function showPending() {
-    if (!sale?.items.length) return;
+    if (!sale?.items.length && !sale?.review) return;
     changing = null;
     render(sale);
     if (current) panel.scrollTop = 0;

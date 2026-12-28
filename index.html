@@ -1401,18 +1401,18 @@ function mpeLoadLib(kind) {
   <script src="option-swipe.js?v=2026.12.18.5"></script>
   <script src="ledger-contact.js"></script>
   <script src="ledger-numbering.js"></script>
-  <script src="ledger-tab.js?v=2026.12.26.4"></script>
-  <script src="email-draft.js?v=2026.12.26.4"></script>
-  <script src="email-window.js?v=2026.12.26.4"></script>
-  <script src="ledger-data.js?v=2026.12.26.4"></script>
-  <script src="ledger-host.js?v=2026.12.26.4"></script>
-  <script src="document-renderer.js?v=2026.12.26.4"></script>
+  <script src="ledger-tab.js?v=2026.12.27.1"></script>
+  <script src="email-draft.js?v=2026.12.27.1"></script>
+  <script src="email-window.js?v=2026.12.27.1"></script>
+  <script src="ledger-data.js?v=2026.12.27.1"></script>
+  <script src="ledger-host.js?v=2026.12.27.1"></script>
+  <script src="document-renderer.js?v=2026.12.27.1"></script>
   <script src="shop-settings.js"></script>
   <script src="print-relay.js"></script>
-  <script src="battery-sets.js?v=2026.12.26.4"></script>
-  <script src="set-picker.js?v=2026.12.26.4"></script>
-  <script src="set-recovery.js?v=2026.12.26.4"></script>
-  <script src="battery-cart.js?v=2026.12.26.4"></script>
+  <script src="battery-sets.js?v=2026.12.27.1"></script>
+  <script src="set-picker.js?v=2026.12.27.1"></script>
+  <script src="set-recovery.js?v=2026.12.27.1"></script>
+  <script src="battery-cart.js?v=2026.12.27.1"></script>
 <script>
 // ─── CUSTOMER LIST (generated from QBO export by Playground/Archive/scripts_archive/build_customers.py) ─
 // Do not hand-edit between the markers; re-run the script to refresh.
@@ -1422,7 +1422,7 @@ const MPE_CUSTOMERS = [];
 /*MPE_CUSTOMERS_END*/
 // ─── CONFIG ────────────────────────────────────────────────────────────────
 const SHEETS_ID = '18muyvVxMXRp1gSo0TikijL2SyKOqt7qVIL886vbKZrA'; // MPE Price Updates
-const POS_RELEASE = '2026.12.26.4';
+const POS_RELEASE = '2026.12.27.1';
 // One shop-facing row per approved STIHL saw model/variant. Exact and partial
 // part-number searches still resolve every physical SKU before this text filter.
 const STIHL_SAW_TEXT_PNS = new Set(('11462000062 11462000061 11482000212 11482000213 11482000216 11482000215 11372000357 11372000361 11452000286 11452000299 11482000214 11232000881 11432000700 11432000699 11412000680 11412000676 11412000681 11412000674 11402000595 11402000643 11402000631 11402000633 11402000637 11402000618 11402000807 11422000201 11422000137 11422000210 11422000142 11472000033 11472000097 11442000423 11442000336 11442000387 11442000410 11242000218 11242000222 MA040115861 MA040115883 MA040115845 MA032000002 12522000048 MA052000017 MA032000007 MA032000016 MA012000014 MA022000058 12092000060 12102000031 11302000373 11302000449').split(' '));
@@ -4354,11 +4354,22 @@ function acceptDecodedScan(rawValue, format, options = {}) {
   if (browserHistory?.openingDocument?.()) { flashScanCommand('History is opening. Scan that item again in the edit.', 'warn'); return; }
   if (window.MPESetPicker?.scan(String(rawValue || '').trim(), format === 'hardware')) return;
   if (_nextTransactionBusy) { flashScanCommand('Saving the sale — scan again in a moment', 'warn'); return false; }
+  // If the battery came first, defer the family question until the tool
+  // identifies the system. Never reinterpret a known code or a review choice.
+  const prior = !window.MPEBatteryCart?.active && scanIssues.size === 1
+    ? scanIssues.entries().next().value : null;
   try {
     return _acceptDecodedScan(rawValue, format, options);
   } finally {
     if (loaded && !isScanCommand(String(rawValue || '').trim())) {
       applyPackageDeals();
+      if (prior && window.MPEBatteryCart?.active) {
+        const [row, issue] = prior;
+        if (scanIssues.get(row) === issue && !issue.serial && !issue.candidates.length &&
+            /^\d{9}$/.test(issue.rawValue) && !serialNumberMap[issue.rawValue] &&
+            !partCodeMap[canonicalScannedCode(issue.rawValue)] &&
+            window.MPEBatteryCart.holdSerial(issue.rawValue)) clearMobileRow(row);
+      }
       if (window.MPEBatteryCart?.tracking && !window.MPEBatteryCart.active) window.MPESetRecovery?.sync(true);
     }
     if (!scanHint && scanAwaitingRow(scanAwaitRow)) showScanHint(SCAN_UNKNOWN_HINT, 'warn', scanAwaitRow);   // an ignored scan left the row awaiting
@@ -4426,7 +4437,7 @@ function _acceptDecodedScan(rawValue, format, options = {}) {
   }
   // A new scan replaces the row still awaiting a match (Trevor, 2026-12-15); a packaging barcode
   // that is about to be ignored, and scans held until the catalog loaded, leave it alone.
-  if (scanAwaitingRow(scanAwaitRow) && (window.MPEBatteryCart?.tracking || result.candidates.some(p => window.MPEBatteryCart?.eligible(normalizePN(p.pn))))) scanAwaitRow = null;
+  if (scanAwaitingRow(scanAwaitRow) && (window.MPEBatteryCart?.tracking || [...result.candidates,...serialMatches].some(p => window.MPEBatteryCart?.eligible(normalizePN(p.pn))))) scanAwaitRow = null;
   if (scanAwaitingRow(scanAwaitRow) && !options.held && !(result.candidates.length === 0 && ignorableScanCode(raw))) {
     const i = scanAwaitRow;
     scanIssues.delete(i);
@@ -4474,11 +4485,6 @@ function _acceptDecodedScan(rawValue, format, options = {}) {
   // Only split sets need a choice. A pack of identical batteries still identifies the part.
   const mixedKit = serialMatches.length === 1 && multiSerials.has(canonicalSerialNumber(raw)) &&
     window.MPEBatteryCart?.serialRecipe(serialMatches[0]);
-  if (unmatchedSetNumber && window.MPEBatteryCart.claimBoxedBattery(raw)) {
-    playScanBeep(false);
-    setScanStatus('Battery SN ' + raw + ' added', 'ok');
-    return;
-  }
   if ((unmatchedSetNumber || mixedKit) && window.MPEBatteryCart.holdSerial(raw, mixedKit)) {
     playScanBeep(false);
     setScanStatus('Choose the item for SN ' + raw, 'warn');
