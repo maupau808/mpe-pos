@@ -398,6 +398,7 @@ textarea.new-item-input { min-height: 72px; resize: vertical; }
   display: flex; align-items: center; gap: 12px;
   padding: 13px 14px; border-bottom: 1px solid var(--line);
 }
+#macForgetRow[hidden] { display: none; }
 .set-row .set-main { flex: 1; }
 .set-label { font-size: 14px; }
 .set-help { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
@@ -497,6 +498,7 @@ button:focus-visible, a:focus-visible { outline:2px solid var(--focus); outline-
   <div class="cam-bar">
     <a class="mini back-app" id="backApp" href="/" hidden aria-label="Back to MPE">‹ MPE</a>
     <h1 id="modeTitle">MPE Scan</h1><p id="modeHint"></p>
+    <button class="mini" id="macScan" hidden>Scan to Mac</button>
     <button class="mini" id="leaveMode" hidden>‹ Scan</button>
   </div>
   <video id="cam" playsinline muted autoplay></video>
@@ -695,6 +697,10 @@ button:focus-visible, a:focus-visible { outline:2px solid var(--focus); outline-
         </div>
         <button class="mini" id="moreSerials">Open</button>
       </div>
+      <div class="set-row" id="macForgetRow" hidden>
+        <div class="set-main"><div class="set-label">Paired Mac</div></div>
+        <button class="mini" id="macForget">Forget</button>
+      </div>
       <div class="set-row">
         <div class="set-main">
           <div class="set-label">Items to add to Master</div>
@@ -806,6 +812,7 @@ button:focus-visible, a:focus-visible { outline:2px solid var(--focus); outline-
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="part-number.js"></script>
+<script src="mac-scan.js"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
    MPE Scan — phone lookup + list tool.
@@ -2497,6 +2504,162 @@ function setCamStatus(msg, kind) {
   el.className = 'cam-status' + (kind ? ' ' + kind : '');
 }
 
+// Mac scanning uses the same camera and item card. It never reaches phone
+// lookup, Recent, the pending barcode queue or Add every scan.
+let macCamera = null;
+const macSetup = /^MPEMAC1:[a-f0-9]{64}$/;
+function macControls() {
+  const available = onMobileOrigin() && !!window.MPEMacScan;
+  $('macScan').hidden = !available || scannerMode !== 'scan';
+  $('macScan').textContent = macCamera ? 'Done' : 'Scan to Mac';
+  $('macForgetRow').hidden = !available || !window.MPEMacScan.paired();
+}
+
+function endMacCamera(message) {
+  const session = macCamera;
+  if (!session) return;
+  macCamera = null;
+  clearTimeout(session.timer);
+  session.link?.close();
+  $('modeTitle').textContent = SCANNER_MODES.scan.title;
+  macControls();
+  const warning = session.pending ? 'Check last item on Mac' : message;
+  showHero(warning ? { bad: true, desc: warning, meta: session.label || '' } : {});
+}
+
+function macFail(session, message) {
+  if (session !== macCamera) return;
+  endMacCamera(message || 'Mac disconnected');
+  stopCamera();   // Never turn a failed sale scan into a lookup or a list entry.
+}
+
+function macResult(session, result) {
+  if (session !== macCamera || !session.pending) return;
+  const { kind, name, qty, reviews } = result || {};
+  const added = kind === 'added' || kind === 'serial';
+  const desc = {
+    added: (name || 'Item added') + (qty ? ' · Qty ' + qty : ''),
+    serial: 'Serial added' + (name ? ' · ' + name : ''),
+    duplicate: 'Already scanned', review: 'Check on Mac',
+    rejected: 'Not added — check on Mac', ignored: 'Packaging ignored'
+  }[kind];
+  if (!desc) return macFail(session);
+  clearTimeout(session.timer);
+  session.pending = false;
+  if (Number.isInteger(reviews)) session.reviews = reviews;
+  const meta = session.reviews ? session.reviews + ' to check on Mac' : '';
+  showHero({ desc, meta, make: session.label, flag: !added && kind !== 'ignored' });
+  if (kind !== 'ignored') {
+    beep(added ? 'ok' : 'unknown');
+    buzz(added ? 35 : [35, 70, 35]);
+  }
+  setCamStatus('Move off the label');
+}
+
+function connectMacCamera(session, qr) {
+  session.pairing = false;
+  session.usingSavedPair = !qr;
+  setCamStatus('Connecting…');
+  showHero({ desc: 'Connecting to Mac…' });
+  session.timer = setTimeout(() => macFail(session, 'Couldn’t connect to Mac'), 30000);
+  try {
+    const link = window.MPEMacScan.connect({
+      qr,
+      onReady(label) {
+        if (session !== macCamera || session.label || document.hidden) return;
+        clearTimeout(session.timer);
+        session.label = label;
+        $('modeTitle').textContent = label;
+        macControls();
+        showHero({ make: label, desc: 'Scan a product or serial number' });
+        setCamStatus('Ready');
+      },
+      onResult: result => macResult(session, result),
+      onStop: message => macFail(session, message)
+    });
+    if (session === macCamera) session.link = link;
+    else link.close();
+  } catch { macFail(session, 'Couldn’t connect to Mac'); }
+}
+
+async function beginMacCamera(qr = '') {
+  if (macCamera || !onMobileOrigin() || !window.MPEMacScan || scannerMode !== 'scan') return;
+  const session = macCamera = { label: '', pending: false, held: false, clearFrames: 0 };
+  setView('item');
+  macControls();
+  $('modeTitle').textContent = 'Scan to Mac';
+  if (!scanActive) await startCamera();
+  if (session !== macCamera) return;
+  if (!scanActive || document.hidden) return macFail(session, 'Camera unavailable');
+  if (!qr && !window.MPEMacScan.paired()) {
+    session.pairing = true;
+    showHero({ desc: 'Scan the pairing QR', meta: 'On the Mac sale, choose Admin → Phone scanner.' });
+    setCamStatus('Aim at the pairing QR');
+    return;
+  }
+  connectMacCamera(session, qr);
+}
+
+function acceptMacCameraScan(raw, format) {
+  const session = macCamera;
+  if (/^MPEMAC\d+:/i.test(raw)) {
+    if (macSetup.test(raw) && scannerMode === 'scan' && onMobileOrigin() && window.MPEMacScan) {
+      if (session?.pairing) connectMacCamera(session, raw);
+      else if (!session || (session.usingSavedPair && !session.label)) {
+        // The Mac may have forgotten this phone. A new setup QR supersedes
+        // an attempt to reconnect with the old pair, never a live sale.
+        if (session) endMacCamera();
+        void beginMacCamera(raw);
+      }
+    }
+    return true;  // Setup codes are never part numbers, including outside Mobile.
+  }
+  if (!session) return false;
+  session.clearFrames = 0;
+  if (!session.label || !session.link || session.pending || session.held || document.hidden) return true;
+  if (/pdf_?417/i.test(format) || !window.MPEMacScan.isItem(raw)) {
+    setCamStatus('Scan a product or serial number', 'warn');
+    return true;
+  }
+  if (!claimScannedValue(raw)) {
+    session.held = true;
+    setCamStatus('Move off the label before scanning again', 'warn');
+    return true;
+  }
+  session.pending = session.held = true;
+  setCamStatus('Waiting for Mac…');
+  session.timer = setTimeout(() => macFail(session), 6500);
+  try {
+    if (!session.link.send(raw)) macFail(session);
+  } catch { macFail(session); }
+  return true;
+}
+
+// Only actual empty frames can rearm the camera. A cropped/tilted retry,
+// an edge label, decoder error or time spent waiting for the Mac proves nothing.
+function cameraFrame(items, canvas, target, fullFrame = true) {
+  if (target !== macCamera?.label) return; // Mode changed while the decoder was busy.
+  const session = macCamera;
+  if (session?.label) {
+    if (items.length) session.clearFrames = 0;
+    else if (fullFrame && session.held && !session.pending) {
+      if (!session.clearFrames++) session.clearSince = Date.now();
+      if (session.clearFrames >= 3 && Date.now() - session.clearSince >= 180) {
+        session.held = false;
+        setCamStatus('Ready');
+      }
+    }
+  }
+  const setup = items.find(i => /^MPEMAC\d+:/i.test(String(i.rawValue || '').trim()));
+  if (setup) return acceptScan(setup.rawValue, setup.format);
+  if (session && (!session.label || session.held || session.pending)) return;
+  const unit = session?.label && items.find(i => stihlUnitDataMatrix(i.rawValue));
+  const pick = unit || preferredScanSymbol(items, canvas.width, canvas.height);
+  if (!pick) { absentFrames++; return; }
+  absentFrames = 0;
+  acceptScan(pick.rawValue, pick.format || 'zxing-wasm');
+}
+
 function scanTargetRatio() {
   return document.body.classList.contains('bind')
     ? { width: 0.56, height: 0.46 }
@@ -2563,11 +2726,12 @@ async function nativeFrame(loopVersion = scanLoopVersion) {
     try {
       if (!cropCanvas) cropCanvas = document.createElement('canvas');
       const frame = drawScanTarget(video, cropCanvas);
-      const item = frame && preferredScanSymbol(await scanDetector.detect(frame), frame.width, frame.height);
+      const target = macCamera?.label;
+      const items = frame && await scanDetector.detect(frame);
       if (loopVersion !== scanLoopVersion || !scanActive || scanPausedForVisibility || document.hidden) return;
-      if (!item) { absentFrames++; }
-      else { absentFrames = 0; acceptScan(item.rawValue, item.format); }
+      if (items) cameraFrame(items, frame, target);
     } catch (e) {
+      if (macCamera && loopVersion === scanLoopVersion) macCamera.clearFrames = 0;
       if (loopVersion === scanLoopVersion && scanActive) setCamStatus('Camera error: ' + e.message, 'err');
     } finally { scanBusy = false; }
   }
@@ -2598,11 +2762,12 @@ async function fallbackFrame(loopVersion = scanLoopVersion) {
         }
         return;
       }
-      const pick = preferredScanSymbol(await fallbackDetector.detect(canvas), canvas.width, canvas.height);
+      const target = macCamera?.label;
+      const items = await fallbackDetector.detect(canvas);
       if (loopVersion !== scanLoopVersion || !scanActive || scanPausedForVisibility || document.hidden) return;
-      if (pick) { absentFrames = 0; acceptScan(pick.rawValue, pick.format || 'zxing-wasm'); }
-      else { absentFrames++; }
+      cameraFrame(items, canvas, target, !zoomed && !tilted);
     } catch (e) {
+      if (macCamera && loopVersion === scanLoopVersion) macCamera.clearFrames = 0;
       absentFrames++;
     } finally {
       scanBusy = false;
@@ -2661,6 +2826,7 @@ async function startCamera() {
       if (version !== startVersion) { scanStream.getTracks().forEach(t => t.stop()); scanStream = null; return; }
       video.srcObject = scanStream;
       await video.play();
+      if (version !== startVersion) return;
       scanActive = true; absentFrames = 0;
       await afterCameraUp();
       startActiveDecodeLoop();
@@ -2681,6 +2847,7 @@ async function startCamera() {
       } catch (e) {}
       video.srcObject = scanStream;
       await video.play();
+      if (version !== startVersion) return;
       scanActive = true; absentFrames = 0; angleIndex = 0; frameCount = 0;
       await afterCameraUp();
       startActiveDecodeLoop();
@@ -2697,11 +2864,12 @@ async function startCamera() {
 async function afterCameraUp() {
   $('camStop').hidden = false;
   $('againLabel').textContent = 'Stop';
-  setCamStatus('Ready — center one barcode on the green line');
+  if (!macCamera) setCamStatus('Ready — center one barcode on the green line');
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
 }
 
 function stopCamera() {
+  endMacCamera();
   startVersion++;
   scanLoopVersion++;
   scanActive = false; scanBusy = false; scanPausedForVisibility = false;
@@ -2730,6 +2898,7 @@ function cameraStreamIsUsable(stream = scanStream) {
 // camera permission flow. Keep the granted stream, but stop all decode work
 // while the page is hidden so iOS has as little suspended work as possible.
 function pauseCameraForVisibility() {
+  if (macCamera) return macFail(macCamera, 'Scan to Mac paused — reconnect to continue');
   if (!scanActive) return;
   scanLoopVersion++;
   scanPausedForVisibility = true;
@@ -2772,6 +2941,7 @@ document.addEventListener('visibilitychange', () => {
 // ── ACCEPTING A SCAN ──────────────────────────────────────────────────────
 function acceptScan(rawValue, format) {
   const raw = String(rawValue || '').trim();
+  if (typeof acceptMacCameraScan === 'function' && acceptMacCameraScan(raw, format)) return;
   if (!raw || !claimScannedValue(raw)) return;
 
   if (!loaded) { showHero({ bad: true, desc: 'Prices are not loaded yet', meta: raw }); beep('unknown'); return; }
@@ -3382,6 +3552,7 @@ function enterScannerMode(id) {
   document.querySelectorAll('.sheet.open').forEach(sheet => closeSheet(sheet.id));
   bindTarget = null;
   scannerMode = id;
+  macControls();
   document.body.dataset.mode = id;
   $('leaveMode').hidden = id !== 'serial';
   $('moreSerials').textContent = id === 'serial' ? 'Leave' : 'Open';
@@ -3564,9 +3735,9 @@ function stockSections(part) {
   const T = typeof window !== 'undefined' ? window.MPETrack : null;
   if (!T || !T.sectionChoices || !T.defaultSection) return null;
   try {
-    const sections = Array.isArray(stockData?.sections) ? stockData.sections : [];
-    const c = T.sectionChoices(sections, part.make), named = x => String(x.name ?? '').trim();
-    const choices = { shared: c.shared.filter(named), own: c.own.filter(named) };
+    // Only the full layout includes kind. The compact list drops parts vs units.
+    const choices = T.sectionChoices(stockData?.layout?.sections || [], part.make);
+    if (!choices.parts.length && !choices.units.length) return null;
     return { choices, pick: T.defaultSection(choices, !!part.warranty, part.desc) || '' };
   } catch (e) { return null; }
 }
@@ -3586,7 +3757,8 @@ function openStockSheet(mode, part, g) {
   if (cats) {
     const opt = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; };
     $('ssSec').replaceChildren(opt('', 'No category yet'),
-      ...cats.choices.shared.map(x => opt(x.id, x.name)), ...cats.choices.own.map(x => opt(x.id, `${part.make} \u00b7 ${x.name}`)));
+      ...cats.choices.parts.map(x => opt(x.id, 'Parts · ' + x.name)),
+      ...cats.choices.units.map(x => opt(x.id, 'Units · ' + x.name)));
     $('ssSec').value = cats.pick;
   }
   $('stockSheet').classList.add('open');
@@ -4493,6 +4665,16 @@ function setView(view) {
 }
 $('listsBtn').addEventListener('click', () => setView('lists'));
 
+$('macScan').addEventListener('click', () => macCamera ? stopCamera() : beginMacCamera());
+$('macForget').addEventListener('click', () => {
+  if (!confirm('Forget this Mac? Pair again to scan to it.')) return;
+  window.MPEMacScan.forget();
+  macControls();
+});
+for (const id of ['listsBtn', 'setBtn', 'searchBtn']) {
+  $(id).addEventListener('click', () => { if (macCamera) stopCamera(); }, true);
+}
+window.addEventListener('pagehide', () => { if (macCamera) stopCamera(); });
 $('startBtn').addEventListener('click', startCamera);
 $('camStop').addEventListener('click', stopCamera);
 // The big button is the thumb target; the small Stop on the preview is for
