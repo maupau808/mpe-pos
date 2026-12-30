@@ -3049,8 +3049,8 @@ function addToList(part, meta) {
   showHero({
     make: entry.make, desc: entry.desc, price: entry.price, was: entry.was, onSale: entry.onSale,
     meta: [
-      entry.pn,
-      entry.og && normalizePN(entry.og) !== normalizePN(entry.pn) ? 'was ' + entry.og : '',
+      scanPartLabel(part),
+      !part._supersededFrom && entry.og && normalizePN(entry.og) !== normalizePN(entry.pn) ? 'was ' + entry.og : '',
       entry.serial ? 'Serial ' + entry.serial : (entry.warranty ? 'scan the serial next' : '')
     ].filter(Boolean).join(' · '),
     cost: entry.cost
@@ -3260,9 +3260,12 @@ function showHero({ make = '', desc = '', price = null, was = 0, onSale = false,
 // description match with the best-selling rows first covers that.
 function searchParts(query, limit = 40) {
   const q = String(query || '').trim();
-  if (q.length < 2 || !loaded) return [];
+  if (!q || !loaded) return [];
   const nq = normalizePN(q);
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const replacements = lookupScanParts(q);
+  if (replacements.some(p => p._supersededFrom)) return replacements.slice(0, limit);
+  if (q.length < 2) return [];
   const exact = [], prefix = [], text = [];
   for (const p of partsArray) {
     if (p._supersedeAlias) continue;
@@ -3463,7 +3466,7 @@ function renderHits(parts) {
     div.innerHTML = `
       <div class="hit-main">
         <div class="hit-desc">${escapeHTML(p.desc || p.pn)}</div>
-        <div class="hit-sub">${escapeHTML([p.make, p.pn].filter(Boolean).join(' · '))}</div>
+        <div class="hit-sub">${escapeHTML([p.make, scanPartLabel(p)].filter(Boolean).join(' · '))}</div>
       </div>
       <div class="hit-price">${money(pr.price)}</div>`;
     div.addEventListener('click', () => chooseHit(p));
@@ -3517,7 +3520,7 @@ function chooseHit(part) {
   bindTarget = null;
   showHero({
     make: part.make, desc: part.desc, price: pricing(part).price, was: pricing(part).was,
-    onSale: pricing(part).onSale, meta: part.pn, cost: Number(part.cost) || 0
+    onSale: pricing(part).onSale, meta: scanPartLabel(part), cost: Number(part.cost) || 0
   });
 }
 
@@ -3837,7 +3840,7 @@ function paintCard() {
   const part = kept.part, v = pricing(part), pend = kept.pend || {};
   showHero({ make: part.make, desc: pend.description ?? part.desc,
     price: pend.list != null && !v.onSale ? pend.list : v.price, was: v.was, onSale: v.onSale,
-    meta: [part.pn, kept.meta?.serial && `Serial ${kept.meta.serial}`].filter(Boolean).join(' · '),
+    meta: [scanPartLabel(part), kept.meta?.serial && `Serial ${kept.meta.serial}`].filter(Boolean).join(' · '),
     cost: Number(part.cost) || 0 });
   card = kept;
   cardExtras();
@@ -4243,10 +4246,15 @@ function renderPaneTabs() {
   $('listsCount').textContent = String(list.length);
   $('listsCount').className = 'pill' + (list.length ? '' : ' zero');
 }
+function scanPartLabel(part) {
+  const number = part._displayPn || part.pn;
+  return part._supersededFrom && !part._groupedCustom
+    ? `${number} * replaces ${part._supersededFrom}` : number;
+}
 function showPricePart(part, serial = '') {
   const value = pricing(part);
   showHero({ make: part.make, desc: part.desc, price: value.price, was: value.was,
-    onSale: value.onSale, meta: [part._displayPn || part.pn, serial && `Serial ${serial}`].filter(Boolean).join(' · '), cost: Number(part.cost) || 0 });
+    onSale: value.onSale, meta: [scanPartLabel(part), serial && `Serial ${serial}`].filter(Boolean).join(' · '), cost: Number(part.cost) || 0 });
 }
 function serialModel() { return partsArray.find(part => !part._supersedeAlias && normalizePN(part.pn) === normalizePN(serialDraft.pn) && part.warranty); }
 function saveSerialDraft(next) {
